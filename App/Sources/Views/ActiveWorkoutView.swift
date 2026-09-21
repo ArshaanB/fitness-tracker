@@ -222,14 +222,13 @@ struct ActiveWorkoutView: View {
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "calendar")
-                            Text(session.startedAt.formatted(.dateTime.month(.abbreviated).day()))
-                            Text(session.startedAt.formatted(.dateTime.hour().minute()))
-                            Text("·")
-                            Text(Format.duration(session.durationSeconds))
+                            // One text run so it scales as a unit instead of
+                            // truncating a piece.
+                            Text("\(session.startedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute())) · \(Format.duration(session.durationSeconds))")
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.65)
                         }
-                        .lineLimit(1)
-                        .fixedSize()
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Theme.accent)
                         .padding(.horizontal, 10)
@@ -243,6 +242,7 @@ struct ActiveWorkoutView: View {
                             session.setTiming(startedAt: start, durationSeconds: duration)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
                     // One line always: a wrapped title makes the whole header
                     // tall and crowds the sheet's grab handle.
