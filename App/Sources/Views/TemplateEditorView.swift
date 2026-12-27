@@ -257,6 +257,8 @@ struct ExercisePickerView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            // The workout list behind Replace passes its row spacing down.
+            .listRowSpacing(0)
             .searchable(text: $search, isPresented: $searching, prompt: "Search exercises")
             .safeAreaInset(edge: .bottom) {
                 // An open search field hides the toolbar, and Add with it.
