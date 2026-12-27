@@ -1,12 +1,12 @@
 ---
 name: verify
-description: Verify a change to the fitness-tracker iOS app by building it, running the tests, trying the change in a simulator and checking screenshots. Use after every bug fix, feature or UI/UX change in this repo, before calling the work done, committing it as finished or opening a pull request.
+description: Verify a change to the fitness-tracker iOS app by running the tests, building it, trying the change in a simulator, checking screenshots and running a code review. Use after every bug fix, feature or UI/UX change in this repo, before calling the work done, committing it as finished or opening a pull request.
 ---
 
 # Verify
 
 Work through the steps in order. Stop and fix on a failure, then start again from step 1.
-If nothing that ships in the app changed (docs, comments, this skill), say so and skip steps 2 to 4.
+If nothing that ships in the app changed (docs, comments, this skill), say so and skip steps 2 to 4. If only docs changed, skip step 5 too.
 
 Run everything from the root of the checkout you changed. Shell variables don't carry over between calls, so start each block with:
 
@@ -62,7 +62,7 @@ Use the changed feature the way a person would. For a bug, repeat the exact step
 | `SHOW_FINISH=1`, `AUTO_FINISH=1` | opens the finish sheet, or finishes the workout |
 | `SKIP_NOTIF=1` | skips the notification prompt, which covers the screen |
 
-If no hook or tool can reach the change, say so in step 5. Don't imply it was tried.
+If no hook or tool can reach the change, say so in step 6. Don't imply it was tried.
 
 ## 4. Look at it
 
@@ -72,10 +72,16 @@ Screenshot every changed screen plus one nearby screen, then open each image and
 sleep 5; mkdir -p build/verify/shots; xcrun simctl io "$SIM" screenshot build/verify/shots/NAME.png
 ```
 
-## 5. Report and clean up
+## 5. Code review
+
+Run the `code-review` skill with `high` as its argument, on this change only. Handle the findings as the "Code review" section of `CLAUDE.md` says. That skill doesn't rate findings P0 or P1, so rate them yourself: P0 is a crash, lost or wrong workout data, or an unusable app; P1 is a feature that doesn't work properly in normal use.
+
+Fix the valid ones this change caused, then start again from step 1.
+
+## 6. Report and clean up
 
 ```bash
 xcrun simctl delete "$SIM"
 ```
 
-Report briefly: what passed, what failed, what you tried and saw, and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
+Report briefly: what passed, what failed, what you tried and saw, the valid P0 and P1 review findings (or that there were none), and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
