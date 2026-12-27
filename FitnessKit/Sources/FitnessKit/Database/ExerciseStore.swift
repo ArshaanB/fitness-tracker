@@ -112,6 +112,9 @@ public enum ExerciseStore {
             guard let archivedAt = record.archivedAt, archivedAt < workout.startedAt,
                   try WorkoutItemRecord.filter(Column("workoutId") == workout.id
                       && Column("exerciseId") == record.id).fetchCount(db) > 0 else { continue }
+            // Unless another spelling of it is in use: that would list two.
+            if let twin = try find(record.name, excluding: record.id, in: db),
+               twin.archivedAt == nil { continue }
             record.archivedAt = nil
             try record.update(db)
         }

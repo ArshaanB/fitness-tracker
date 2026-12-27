@@ -371,6 +371,23 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(try run("2026-01-05"))
     }
 
+    @Test func importPrefersARenamedExerciseOverADeletedOne() throws {
+        let db = try AppDatabase.inMemory()
+        let renamed = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        try ExerciseStore.rename(id: renamed.id, to: "Heavy Sled", in: db)
+        let deleted = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        try log(deleted.id, in: db)
+        try ExerciseStore.delete(id: deleted.id, at: t0, in: db)
+        let csv = """
+        Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds
+        2026-01-05 10:00:00,"A",45m,"Sled Push",1,135,8.0,0,0.0
+        """
+        try StrongImporter.run(try StrongImport.parse(csv: csv), into: db)
+        let listed = ExerciseHistory.listed(try histories(db), records: try ExerciseStore.all(from: db))
+        #expect(listed.map(\.name) == ["Heavy Sled"])
+        #expect(listed.map(\.sessionCount) == [1])
+    }
+
     /// A Strong export can hold two spellings of one exercise.
     @Test func deletedSpellingStaysOutOfTheWay() throws {
         let db = try AppDatabase.inMemory()
@@ -383,6 +400,9 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
             try ExerciseStore.create(name: "sled push", kind: .machine, in: db)
         }
         #expect(try ExerciseStore.rename(id: kept.id, to: "SLED PUSH", in: db).name == "SLED PUSH")
+        // Doing the deleted one again doesn't list it twice.
+        try log(deleted.id, at: Date().addingTimeInterval(60), in: db)
+        #expect(try ExerciseStore.all(from: db).filter { $0.archivedAt == nil }.map(\.id) == [kept.id])
     }
 
     /// The server only clears a column it is sent.
