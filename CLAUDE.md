@@ -6,7 +6,7 @@
 
 Several sessions share Arshaan's Mac, and it slows to a crawl when each one keeps a simulator running.
 
-- Only one simulator may be booted on the Mac at a time, across all sessions. Before booting, run `xcrun simctl list devices booted`. If another one is listed, wait for it to finish and do the work that needs no simulator meanwhile.
+- At most two simulators may be booted on the Mac at a time, across all sessions, and each session uses only one. Before booting, run `xcrun simctl list devices booted`. If two others are listed, wait for one to finish and do the work that needs no simulator meanwhile.
 - Pass `-parallel-testing-enabled NO` to `xcodebuild test`, which can otherwise boot extra copies of the simulator.
 - Shut your simulator down as soon as you stop using it, including while you fix code, run a review or wait for an answer. Delete it when the work is done, paused or abandoned.
 - Only shut down or delete simulators you created. If another one looks left over, tell Arshaan its name and ask.

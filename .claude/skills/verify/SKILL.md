@@ -42,11 +42,11 @@ Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
 
 ## 3. Try the change
 
-Only one simulator may be booted on the Mac at a time ("iOS testing" in `CLAUDE.md`). This block stops without booting if another one is running:
+At most two simulators may be booted on the Mac at a time ("iOS testing" in `CLAUDE.md`). This block stops without booting if two others are running:
 
 ```bash
 OTHERS=$(xcrun simctl list devices booted | grep -F "(Booted)" | grep -vF " $SIM (")
-[ -z "$OTHERS" ] || { echo "Not booting, already running: $OTHERS"; exit 1; }
+[ "$(printf %s "$OTHERS" | grep -c .)" -lt 2 ] || { echo "Not booting, already running: $OTHERS"; exit 1; }
 xcrun simctl list devices | grep -qF "$SIM (" || xcrun simctl create "$SIM" "iPhone 17 Pro"
 xcrun simctl bootstatus "$SIM" -b
 xcrun simctl install "$SIM" build/verify/Build/Products/Debug-iphonesimulator/FitnessTracker.app
@@ -54,7 +54,7 @@ SIMCTL_CHILD_SEED_CSV=1 SIMCTL_CHILD_UITAB=history \
   xcrun simctl launch --terminate-running-process "$SIM" com.arshaanbhimani.fitnesstracker
 ```
 
-If it stops, do step 5 meanwhile and try again every few minutes. If the same simulator is still running after about 30 minutes, tell Arshaan its name and ask. Don't shut it down yourself.
+If it stops, do step 5 meanwhile and try again every few minutes. If the same two are still running after about 30 minutes, tell Arshaan their names and ask. Don't shut them down yourself.
 
 Use the changed feature the way a person would. For a bug, repeat the exact steps that used to break it. Tap and type with the iOS Simulator tools if you have them, always passing `$SIM` as the device. Otherwise use the launch hooks, each prefixed `SIMCTL_CHILD_`:
 
