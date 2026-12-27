@@ -18,8 +18,12 @@ public enum StrongImporter {
                                         setsImported: 0, exercisesCreated: 0)
 
             var exerciseIds: [String: String] = [:]
+            // Exercises the user already had also match ignoring case, so
+            // creating "sled push" and importing "Sled Push" gives one.
+            var existingIdsIgnoringCase: [String: String] = [:]
             for exercise in try ExerciseRecord.fetchAll(db) {
                 exerciseIds[exercise.name] = exercise.id
+                existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] = exercise.id
             }
 
             for workout in workouts {
@@ -43,7 +47,8 @@ public enum StrongImporter {
 
                 for (index, exercise) in workout.exercises.enumerated() {
                     let exerciseId: String
-                    if let id = exerciseIds[exercise.name] {
+                    if let id = exerciseIds[exercise.name]
+                        ?? existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] {
                         exerciseId = id
                     } else {
                         let record = ExerciseRecord(name: exercise.name,

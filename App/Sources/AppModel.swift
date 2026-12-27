@@ -31,7 +31,13 @@ final class AppModel {
     private(set) var exercises: [ExerciseHistory] = []  // sorted by last done, most recent first
     private(set) var bestE1RMByExerciseId: [String: Double] = [:]
     private(set) var bestRepsByExerciseId: [String: Int] = [:]
-    private(set) var exerciseNames: [String: String] = [:]
+    /// Every exercise in the database, logged or not.
+    private(set) var exerciseRecords: [ExerciseRecord] = []
+    /// Bumped by every exercise added outside a reload.
+    @ObservationIgnored private var exerciseWrites = 0
+    var exerciseNames: [String: String] {
+        Dictionary(uniqueKeysWithValues: exerciseRecords.map { ($0.id, $0.name) })
+    }
     private(set) var lastRestByExerciseId: [String: Int] = [:]
     private(set) var templates: [TemplateSummary] = []
     private(set) var workoutsAscending: [LoadedWorkout] = []
@@ -69,6 +75,7 @@ final class AppModel {
     /// templates so records, rings, and lists reflect the database.
     func reload() async throws {
         guard let db else { return }
+        let writesBefore = exerciseWrites
         let result = try await Task.detached(priority: .userInitiated) {
             try Self.loadEverything(db: db)
         }.value
@@ -77,7 +84,9 @@ final class AppModel {
         exercises = result.exercises
         bestE1RMByExerciseId = result.bestE1RM
         bestRepsByExerciseId = result.bestReps
-        exerciseNames = result.exerciseNames
+        // An exercise added while this load ran isn't in its result.
+        exerciseRecords = exerciseWrites == writesBefore
+            ? result.exerciseRecords : try ExerciseStore.all(from: db)
         lastRestByExerciseId = result.lastRest
         templates = result.templates
         workoutsAscending = result.workoutsAscending
@@ -148,6 +157,34 @@ final class AppModel {
         }
     }
 
+    /// Creates an exercise by name. Throws ExerciseStore.CreateError when the
+    /// name is taken.
+    func createExercise(name: String, kind: ExerciseKind) throws -> ExerciseRecord {
+        guard let db else { throw CocoaError(.fileNoSuchFile) }
+        let record = try ExerciseStore.create(name: name, kind: kind, in: db)
+        exerciseRecords.append(record)
+        exerciseWrites += 1
+        return record
+    }
+
+    /// Turns picker choices into database exercises, adding a row for any
+    /// built-in exercise being used for the first time.
+    func resolve(_ choices: [ExerciseChoice]) -> [ExerciseRecord] {
+        guard let db else { return [] }
+        return choices.compactMap { choice in
+            if let id = choice.exerciseId {
+                return ExerciseRecord(id: id, name: choice.name, kind: choice.kind)
+            }
+            guard let record = try? ExerciseStore.resolve(name: choice.name, kind: choice.kind,
+                                                          in: db) else { return nil }
+            if !exerciseRecords.contains(where: { $0.id == record.id }) {
+                exerciseRecords.append(record)
+                exerciseWrites += 1
+            }
+            return record
+        }
+    }
+
     func refresh() {
         Task { try? await reload() }
     }
@@ -184,7 +221,7 @@ final class AppModel {
         let exercises: [ExerciseHistory]
         let bestE1RM: [String: Double]
         let bestReps: [String: Int]
-        let exerciseNames: [String: String]
+        let exerciseRecords: [ExerciseRecord]
         let lastRest: [String: Int]
         let templates: [TemplateSummary]
         let workoutsAscending: [LoadedWorkout]
@@ -209,11 +246,9 @@ final class AppModel {
             history.bestReps.map { (history.id, $0) }
         })
 
-        var exerciseNames: [String: String] = [:]
         var lastRest: [String: Int] = [:]
         for workout in workouts {
             for exercise in workout.exercises {
-                exerciseNames[exercise.exerciseId] = exercise.name
                 if let rest = exercise.restSeconds {
                     lastRest[exercise.exerciseId] = rest
                 }
@@ -256,7 +291,7 @@ final class AppModel {
         let settings = try SettingsStore.load(from: db)
         return Loaded(sections: sections, prCounts: prCounts,
                       exercises: histories, bestE1RM: bestE1RM, bestReps: bestReps,
-                      exerciseNames: exerciseNames, lastRest: lastRest,
+                      exerciseRecords: try ExerciseStore.all(from: db), lastRest: lastRest,
                       templates: try TemplateStore.loadAll(from: db),
                       workoutsAscending: workouts,
                       weeklyGoal: settings.weeklyGoal,
