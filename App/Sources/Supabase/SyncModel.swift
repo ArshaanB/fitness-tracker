@@ -38,8 +38,20 @@ final class SyncModel {
         UserDefaults.standard.object(forKey: "lastSyncedAt") as? Date
 
     /// The account id the local database belongs to (nil = never synced).
-    private var ownerUserId: String? {
-        db.flatMap { try? SyncOwner.load(from: $0) }
+    private func ownerUserId() throws -> String? {
+        try db.flatMap { try SyncOwner.load(from: $0) }
+    }
+
+    /// The owner used to live in UserDefaults; carry it over once.
+    private func adoptLegacyOwner(in db: DatabaseQueue) {
+        let key = "syncOwnerUserId"
+        guard let legacy = UserDefaults.standard.string(forKey: key) else { return }
+        do {
+            if try SyncOwner.load(from: db) == nil { try SyncOwner.set(legacy, in: db) }
+            UserDefaults.standard.removeObject(forKey: key)
+        } catch {
+            // Kept for the next launch.
+        }
     }
 
     private let client = SupabaseClient(supabaseURL: SupabaseConfig.url,
@@ -50,11 +62,14 @@ final class SyncModel {
 
     func configure(db: DatabaseQueue) async {
         self.db = db
+        adoptLegacyOwner(in: db)
         // currentSession is the locally cached session: no network, so a dead
         // wifi moment at launch can't sign the user out of the UI. Token
         // refresh happens inside the SDK when requests are made.
         if let session = client.auth.currentSession {
-            guard ownerUserId == session.user.id.uuidString else {
+            let userId = session.user.id.uuidString
+            // An unreadable owner is no reason to sign out; push() checks again.
+            guard (try? ownerUserId() == userId) ?? true else {
                 // The app was closed before sign-in finished.
                 signOut(scope: .local)
                 return
@@ -83,17 +98,18 @@ final class SyncModel {
         let userId = session.user.id.uuidString
 
         guard let db else { return true }
-        if ownerUserId == userId {
-            // Same account as before: business as usual.
-            pushSoon()
-            return true
-        }
         do {
+            let owner = try ownerUserId()
+            if owner == userId {
+                // Same account as before: business as usual.
+                pushSoon()
+                return true
+            }
             let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
             let serverWorkouts = try await serverWorkoutCount(userId: userId)
             try Task.checkCancellation()  // the sheet was closed meanwhile
 
-            switch (ownerUserId, localWorkouts) {
+            switch (owner, localWorkouts) {
             case (.some, _):
                 // Different account owns the local data. That data is theirs
                 // (already in their cloud if they ever synced); this account
@@ -206,7 +222,7 @@ final class SyncModel {
         guard let db, status != .signedOut, status != .syncing else { return }
         // Never upload data this account doesn't own, e.g. another account's
         // history that is still here because the switch failed to download.
-        guard let ownerUserId, ownerUserId == client.auth.currentSession?.user.id.uuidString else {
+        guard let owner = try? ownerUserId(), owner == client.auth.currentSession?.user.id.uuidString else {
             status = .error("This phone's data isn't linked to this account. Sign out, then sign in again.")
             return
         }
