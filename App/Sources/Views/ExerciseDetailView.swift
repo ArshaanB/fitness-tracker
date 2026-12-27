@@ -2,21 +2,48 @@ import FitnessKit
 import SwiftUI
 
 struct ExerciseDetailView: View {
-    let exercise: ExerciseHistory
+    @Environment(AppModel.self) private var model
+    @Environment(WorkoutSessionModel.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    private let initial: ExerciseHistory
+    /// Off when opened from inside a workout: `session` may then be the history
+    /// editor's, and the exercise is in use on the screen behind.
+    private let canEdit: Bool
+
+    @State private var showRename = false
+    @State private var showDeleteConfirm = false
+    @State private var showDeleteFailed = false
+
+    init(exercise: ExerciseHistory, canEdit: Bool = false) {
+        initial = exercise
+        self.canEdit = canEdit
+    }
+
+    /// Always the live copy, so a rename or a new session shows up here.
+    private var exercise: ExerciseHistory {
+        model.exercises.first { $0.id == initial.id }
+            ?? record.map(ExerciseHistory.init(unlogged:)) ?? initial
+    }
+    private var record: ExerciseRecord? {
+        model.exerciseRecords.first { $0.id == initial.id }
+    }
+    private var name: String { record?.name ?? exercise.name }
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
                 recordsGrid
-                ExerciseChartCard(exercise: exercise)
+                if !exercise.sessions.isEmpty {
+                    ExerciseChartCard(exercise: exercise)
 
-                Text("Sessions".uppercased())
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(Theme.inkTertiary)
-                    .kerning(0.8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 6)
-                    .padding(.top, 4)
+                    Text("Sessions".uppercased())
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Theme.inkTertiary)
+                        .kerning(0.8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 6)
+                        .padding(.top, 4)
+                }
 
                 ForEach(exercise.sessions.reversed()) { session in
                     SessionRow(session: session, kind: exercise.kind, bests: exercise.bests)
@@ -26,8 +53,73 @@ struct ExerciseDetailView: View {
             .padding(.bottom, 24)
         }
         .appBackground()
-        .navigationTitle(exercise.name)
+        .navigationTitle(name)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar {
+            if canEdit, let record, record.isCustom {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            showRename = true
+                        } label: {
+                            Label("Rename Exercise", systemImage: "pencil")
+                        }
+                        Button(role: .destructive) {
+                            showDeleteConfirm = true
+                        } label: {
+                            Label("Delete Exercise", systemImage: "trash")
+                        }
+                        .tint(.red)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.footnote.weight(.bold))
+                            .foregroundStyle(Theme.inkSecondary)
+                    }
+                    .accessibilityLabel("Options for \(name)")
+                }
+            }
+        }
+        .sheet(isPresented: $showRename) {
+            RenameExerciseSheet(exerciseId: initial.id, currentName: name)
+        }
+        .alert("Delete \(name)?", isPresented: $showDeleteConfirm) {
+            Button("Delete", role: .destructive) { delete() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(deleteMessage)
+        }
+        .alert("Couldn't delete this exercise. Try again.", isPresented: $showDeleteFailed) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private var deleteMessage: String {
+        var parts: [String] = []
+        let count = exercise.sessionCount
+        let running = session.exercises.contains { $0.exerciseId == initial.id }
+        if count > 0 {
+            parts.append("\(count == 1 ? "The workout" : "The \(count) workouts") you logged it in won't change. "
+                + "Create an exercise with the same name to bring it back.")
+        } else if !running {
+            parts.append("You haven't logged it yet.")
+        }
+        if running { parts.append("It stays in the workout you have running.") }
+        let templateCount = model.templates.filter { template in
+            template.items.contains { $0.exerciseId == initial.id }
+        }.count
+        if templateCount > 0 {
+            parts.append("It will be removed from \(templateCount) template\(templateCount == 1 ? "" : "s").")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private func delete() {
+        do {
+            try model.deleteExercise(id: initial.id)
+            dismiss()
+        } catch {
+            showDeleteFailed = true
+        }
     }
 
     private var recordsGrid: some View {

@@ -8,7 +8,7 @@ struct ExercisesView: View {
     @State private var alphabetical = false
 
     private var filtered: [ExerciseHistory] {
-        var list = model.exercises  // already sorted by recency
+        var list = model.listedExercises  // already sorted by recency
         if alphabetical {
             list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
@@ -29,7 +29,7 @@ struct ExercisesView: View {
                         .foregroundStyle(Theme.inkSecondary)
                         .padding(.top, 120)
                         .padding(.horizontal, 30)
-                case .ready where model.exercises.isEmpty:
+                case .ready where model.listedExercises.isEmpty:
                     VStack(spacing: 8) {
                         Image(systemName: "list.bullet")
                             .font(.title)
@@ -37,7 +37,7 @@ struct ExercisesView: View {
                         Text("No exercises yet")
                             .font(.headline)
                             .foregroundStyle(Theme.ink)
-                        Text("Exercises appear here once you log them in a workout, or after a Strong CSV import from Profile.")
+                        Text("Exercises appear here once you create one or log it in a workout, or after a Strong CSV import from Profile.")
                             .font(.footnote)
                             .foregroundStyle(Theme.inkSecondary)
                             .multilineTextAlignment(.center)
@@ -49,7 +49,7 @@ struct ExercisesView: View {
                 }
                 LazyVStack(spacing: 8) {
                     ForEach(filtered) { exercise in
-                        NavigationLink(value: exercise.id) {
+                        NavigationLink(value: ExerciseRoute(exercise: exercise)) {
                             ExerciseRow(exercise: exercise)
                         }
                         .buttonStyle(.plain)
@@ -78,14 +78,8 @@ struct ExercisesView: View {
                 }
             }
             .searchable(text: $search, prompt: "Search exercises")
-            .navigationDestination(for: String.self) { exerciseId in
-                if let exercise = model.exercises.first(where: { $0.id == exerciseId }) {
-                    ExerciseDetailView(exercise: exercise)
-                } else {
-                    Text("This exercise is no longer available.")
-                        .foregroundStyle(Theme.inkSecondary)
-                        .appBackground()
-                }
+            .navigationDestination(for: ExerciseRoute.self) { route in
+                ExerciseDetailView(exercise: route.exercise, canEdit: true)
             }
             #if DEBUG
             // Screenshot/dev hook: SIMCTL_CHILD_OPEN_EXERCISE="Bench Press".
@@ -97,15 +91,24 @@ struct ExercisesView: View {
                     do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
                 }
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                if let exercise = model.exercises.first(where: {
+                if let exercise = model.listedExercises.first(where: {
                     $0.name.localizedCaseInsensitiveContains(name)
                 }) {
-                    path.append(exercise.id)
+                    path.append(ExerciseRoute(exercise: exercise))
                 }
             }
             #endif
         }
     }
+}
+
+/// Carries the exercise so its page still has something to show while it
+/// closes after a delete.
+private struct ExerciseRoute: Hashable {
+    let exercise: ExerciseHistory
+
+    static func == (a: Self, b: Self) -> Bool { a.exercise.id == b.exercise.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(exercise.id) }
 }
 
 private struct ExerciseRow: View {
@@ -141,6 +144,7 @@ private struct ExerciseRow: View {
     }
 
     private var subtitle: String {
+        guard exercise.sessionCount > 0 else { return "Not logged yet" }
         var parts = ["\(exercise.sessionCount) sessions"]
         if let last = exercise.lastDone {
             parts.append("last \(last.formatted(.relative(presentation: .named)))")
