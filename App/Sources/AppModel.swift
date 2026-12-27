@@ -31,10 +31,15 @@ final class AppModel {
     private(set) var exercises: [ExerciseHistory] = []  // sorted by last done, most recent first
     private(set) var bestE1RMByExerciseId: [String: Double] = [:]
     private(set) var bestRepsByExerciseId: [String: Int] = [:]
-    /// Every exercise in the database, logged or not.
+    /// Every exercise in the database, logged or not. Includes deleted ones
+    /// that past workouts still name.
     private(set) var exerciseRecords: [ExerciseRecord] = []
-    /// Bumped by every exercise added outside a reload.
+    /// Bumped by every exercise added or changed outside a reload.
     @ObservationIgnored private var exerciseWrites = 0
+    /// What the Exercises tab shows.
+    var listedExercises: [ExerciseHistory] {
+        ExerciseHistory.listed(exercises, records: exerciseRecords)
+    }
     var exerciseNames: [String: String] {
         Dictionary(uniqueKeysWithValues: exerciseRecords.map { ($0.id, $0.name) })
     }
@@ -84,7 +89,7 @@ final class AppModel {
         exercises = result.exercises
         bestE1RMByExerciseId = result.bestE1RM
         bestRepsByExerciseId = result.bestReps
-        // An exercise added while this load ran isn't in its result.
+        // An exercise changed while this load ran isn't right in its result.
         exerciseRecords = exerciseWrites == writesBefore
             ? result.exerciseRecords : try ExerciseStore.all(from: db)
         lastRestByExerciseId = result.lastRest
@@ -157,14 +162,42 @@ final class AppModel {
         }
     }
 
-    /// Creates an exercise by name. Throws ExerciseStore.CreateError when the
+    /// Creates an exercise by name, or brings back a deleted one. Throws ExerciseStore.CreateError when the
     /// name is taken.
     func createExercise(name: String, kind: ExerciseKind) throws -> ExerciseRecord {
         guard let db else { throw CocoaError(.fileNoSuchFile) }
         let record = try ExerciseStore.create(name: name, kind: kind, in: db)
+        let restored = exerciseRecords.contains { $0.id == record.id }
+        exerciseRecords.removeAll { $0.id == record.id }
         exerciseRecords.append(record)
         exerciseWrites += 1
+        // Past workouts show the spelling just typed.
+        if restored { refresh() }
         return record
+    }
+
+    /// Renames one of the user's own exercises everywhere, past workouts
+    /// included. Throws ExerciseStore.CreateError or EditError.
+    func renameExercise(id: String, to name: String) throws -> ExerciseRecord {
+        guard let db else { throw CocoaError(.fileNoSuchFile) }
+        let record = try ExerciseStore.rename(id: id, to: name, in: db)
+        if let index = exerciseRecords.firstIndex(where: { $0.id == id }) {
+            exerciseRecords[index] = record
+        }
+        exerciseWrites += 1
+        refresh()
+        return record
+    }
+
+    /// Deletes one of the user's own exercises. Logged workouts keep it.
+    func deleteExercise(id: String) throws {
+        guard let db else { throw CocoaError(.fileNoSuchFile) }
+        try ExerciseStore.delete(id: id, in: db)
+        exerciseWrites += 1
+        exerciseRecords = try ExerciseStore.all(from: db)
+        // Right away, so a template can't be started with a deleted exercise.
+        templates = try TemplateStore.loadAll(from: db)
+        refresh()
     }
 
     /// Turns picker choices into database exercises, adding a row for any

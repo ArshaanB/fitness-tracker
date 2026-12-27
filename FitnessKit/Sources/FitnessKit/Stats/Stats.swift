@@ -30,6 +30,27 @@ public struct ExerciseHistory: Identifiable, Sendable {
 
     public var lastDone: Date? { sessions.last?.date }
     public var sessionCount: Int { sessions.count }
+
+    /// What the Exercises tab lists: logged exercises in the order given, then
+    /// the user's own never-logged ones, A to Z. Deleted ones are left out.
+    public static func listed(_ histories: [ExerciseHistory],
+                              records: [ExerciseRecord]) -> [ExerciseHistory] {
+        let archivedIds = Set(records.filter { $0.archivedAt != nil }.map(\.id))
+        let loggedIds = Set(histories.map(\.id))
+        let unlogged = records
+            .filter { $0.archivedAt == nil && !loggedIds.contains($0.id) && $0.isCustom }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            .map(ExerciseHistory.init(unlogged:))
+        return histories.filter { !archivedIds.contains($0.id) } + unlogged
+    }
+}
+
+extension ExerciseHistory {
+    init(unlogged record: ExerciseRecord) {
+        self.init(id: record.id, name: record.name,
+                  kind: ExerciseKind(rawValue: record.kind) ?? .bodyweight,
+                  sessions: [], bestE1RM: nil, heaviestWeight: nil, bestSet: nil, bestReps: nil)
+    }
 }
 
 public enum Stats {

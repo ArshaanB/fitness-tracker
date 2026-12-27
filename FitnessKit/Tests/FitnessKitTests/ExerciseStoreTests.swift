@@ -188,3 +188,140 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(catalog.count == ExerciseCatalog.entries.count - 1)
     }
 }
+
+@Suite struct ExerciseEditTests {
+    /// One finished workout of 90 x 10 with the given exercise.
+    @discardableResult
+    private func log(_ exerciseId: String, at date: Date = t0, in db: DatabaseQueue) throws -> String {
+        let id = try SessionStore.start(template: nil, name: "Day", at: date, into: db).workout.id
+        let item = WorkoutItemRecord(workoutId: id, exerciseId: exerciseId, position: 1)
+        try SessionStore.insertItem(item, in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: item.id, position: 1, weight: 90,
+                                                    reps: 10, completedAt: date), in: db)
+        try SessionStore.finish(workoutId: id, at: date, in: db)
+        return id
+    }
+
+    private func histories(_ db: DatabaseQueue) throws -> [ExerciseHistory] {
+        Stats.exerciseHistories(workoutsAscending: try HistoryStore.loadAll(from: db))
+    }
+
+    @Test func renameReachesHistoryAndTemplates() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Psuh", kind: .machine, in: db)
+        try log(exercise.id, in: db)
+        try TemplateStore.save(name: "Legs", items: [
+            .init(exerciseId: exercise.id, restSeconds: nil, targetSetCount: 3),
+        ], into: db)
+
+        let renamed = try ExerciseStore.rename(id: exercise.id, to: " Sled Push ", in: db)
+        #expect(renamed.id == exercise.id)
+        #expect(renamed.name == "Sled Push")
+        #expect(try histories(db).map(\.name) == ["Sled Push"])
+        #expect(try histories(db).first?.heaviestWeight == 90)
+        #expect(try TemplateStore.loadAll(from: db).first?.items.map(\.exerciseName) == ["Sled Push"])
+    }
+
+    @Test func renameRejectsTakenEmptyAndBuiltIn() throws {
+        let db = try AppDatabase.inMemory()
+        let push = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        try ExerciseStore.create(name: "Sled Pull", kind: .machine, in: db)
+        #expect(throws: ExerciseStore.CreateError.emptyName) {
+            try ExerciseStore.rename(id: push.id, to: "  ", in: db)
+        }
+        #expect(throws: ExerciseStore.CreateError.alreadyExists("Sled Pull")) {
+            try ExerciseStore.rename(id: push.id, to: "sled pull", in: db)
+        }
+        #expect(throws: ExerciseStore.CreateError.alreadyExists("Leg Press")) {
+            try ExerciseStore.rename(id: push.id, to: "leg press", in: db)
+        }
+        // Its own name in another case is not a clash.
+        #expect(try ExerciseStore.rename(id: push.id, to: "SLED push", in: db).name == "SLED push")
+
+        let builtIn = try ExerciseStore.resolve(name: "Leg Press", kind: .machine, in: db)
+        #expect(throws: ExerciseStore.EditError.builtIn) {
+            try ExerciseStore.rename(id: builtIn.id, to: "My Press", in: db)
+        }
+        #expect(throws: ExerciseStore.EditError.builtIn) {
+            try ExerciseStore.delete(id: builtIn.id, in: db)
+        }
+    }
+
+    @Test func deletingALoggedExerciseLeavesEveryWorkoutAlone() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        let other = try ExerciseStore.create(name: "Sled Pull", kind: .machine, in: db)
+        try log(exercise.id, in: db)
+        try log(exercise.id, at: t0.addingTimeInterval(86400), in: db)
+        try TemplateStore.save(name: "Legs", items: [
+            .init(exerciseId: exercise.id, restSeconds: nil, targetSetCount: 3),
+            .init(exerciseId: other.id, restSeconds: nil, targetSetCount: 3),
+        ], into: db)
+        let before = try HistoryStore.loadAll(from: db)
+
+        #expect(try ExerciseStore.delete(id: exercise.id, in: db) == .archived)
+
+        let after = try HistoryStore.loadAll(from: db)
+        #expect(after.map(\.id) == before.map(\.id))
+        #expect(after.flatMap(\.exercises).map(\.name) == ["Sled Push", "Sled Push"])
+        #expect(after.flatMap(\.exercises).flatMap(\.sets).map(\.id)
+            == before.flatMap(\.exercises).flatMap(\.sets).map(\.id))
+        #expect(Stats.prCounts(workoutsAscending: after) == Stats.prCounts(workoutsAscending: before))
+        #expect(try TemplateStore.loadAll(from: db).first?.items.map(\.exerciseName) == ["Sled Pull"])
+
+        // Gone from both lists.
+        let records = try ExerciseStore.all(from: db)
+        let histories = try self.histories(db)
+        #expect(ExerciseChoice.yours(records: records, histories: histories).map(\.name) == ["Sled Pull"])
+        #expect(ExerciseHistory.listed(histories, records: records).map(\.name) == ["Sled Pull"])
+    }
+
+    @Test func deletingAnUnloggedExerciseRemovesTheRow() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        try TemplateStore.save(name: "Legs", items: [
+            .init(exerciseId: exercise.id, restSeconds: nil, targetSetCount: 3),
+        ], into: db)
+        #expect(try ExerciseStore.delete(id: exercise.id, in: db) == .removed)
+        #expect(try ExerciseStore.all(from: db).isEmpty)
+        #expect(throws: ExerciseStore.EditError.notFound) {
+            try ExerciseStore.delete(id: exercise.id, in: db)
+        }
+    }
+
+    @Test func recreatingADeletedExerciseBringsItsHistoryBack() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        let other = try ExerciseStore.create(name: "Sled Pull", kind: .machine, in: db)
+        try log(exercise.id, in: db)
+        try ExerciseStore.delete(id: exercise.id, in: db)
+        // Another exercise can't take the name: history would show two of them.
+        #expect(throws: ExerciseStore.EditError.usedByDeleted("Sled Push")) {
+            try ExerciseStore.rename(id: other.id, to: "sled push", in: db)
+        }
+
+        let again = try ExerciseStore.create(name: "sled push", kind: .barbell, in: db)
+        #expect(again.id == exercise.id)
+        #expect(again.archivedAt == nil)
+        let listed = ExerciseHistory.listed(try histories(db), records: try ExerciseStore.all(from: db))
+        #expect(listed.map(\.name) == ["sled push", "Sled Pull"])
+        #expect(listed.map(\.sessionCount) == [1, 0])
+    }
+
+    /// The upgrade on a phone that already has workouts.
+    @Test func archiveMigrationKeepsExistingData() throws {
+        let db = try DatabaseQueue()
+        let migrator = AppDatabase.makeMigrator()
+        try migrator.migrate(db, upTo: "v3-set-rest")
+        try db.write { db in
+            try db.execute(sql: "INSERT INTO exercise (id, name, kind) VALUES ('e', 'Sled Push', 'machine')")
+            try db.execute(sql: "INSERT INTO workout (id, name, startedAt, finishedAt) VALUES ('w', 'A', ?, ?)",
+                           arguments: [t0, t0])
+            try db.execute(sql: "INSERT INTO workoutItem (id, workoutId, exerciseId, position) VALUES ('i', 'w', 'e', 1)")
+            try db.execute(sql: "INSERT INTO workoutSet (id, workoutItemId, position, weight, reps) VALUES ('s', 'i', 1, 90, 10)")
+        }
+        try migrator.migrate(db)
+        #expect(try ExerciseStore.all(from: db).map(\.archivedAt) == [nil])
+        #expect(try histories(db).first?.heaviestWeight == 90)
+    }
+}

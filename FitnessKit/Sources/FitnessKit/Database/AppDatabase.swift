@@ -113,6 +113,12 @@ public enum AppDatabase {
             try db.execute(sql: "ALTER TABLE workoutSet ADD COLUMN restSeconds INTEGER")
         }
 
+        migrator.registerMigration("v4-exercise-archive") { db in
+            // Set when the user deletes an exercise their workouts still use:
+            // hidden from lists, but the history keeps its row.
+            try db.execute(sql: "ALTER TABLE exercise ADD COLUMN archivedAt DATETIME")
+        }
+
         return migrator
     }
 

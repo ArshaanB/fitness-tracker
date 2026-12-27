@@ -18,6 +18,12 @@ public enum ExerciseCatalog {
         Entry(name: name, kind: kindOverrides[name] ?? ExerciseKind.infer(fromStrongName: name))
     }
 
+    private static let matchKeys = Set(names.map(ExerciseStore.matchKey))
+
+    public static func contains(_ name: String) -> Bool {
+        matchKeys.contains(ExerciseStore.matchKey(name))
+    }
+
     /// Equipment for the names that don't carry it in parentheses the way
     /// ExerciseKind.infer expects. Follows the category Strong files them under.
     private static let kindOverrides: [String: ExerciseKind] = [

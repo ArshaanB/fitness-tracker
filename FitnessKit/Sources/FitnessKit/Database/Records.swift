@@ -6,12 +6,21 @@ public struct ExerciseRecord: Codable, Sendable, FetchableRecord, PersistableRec
     public var id: String
     public var name: String
     public var kind: String
+    /// Set when the user deleted it but logged workouts still refer to it.
+    public var archivedAt: Date?
 
-    public init(id: String = UUID().uuidString, name: String, kind: ExerciseKind) {
+    public init(id: String = UUID().uuidString, name: String, kind: ExerciseKind,
+                archivedAt: Date? = nil) {
         self.id = id
         self.name = name
         self.kind = kind.rawValue
+        self.archivedAt = archivedAt
     }
+
+    /// The user's own exercise (created here, or imported under a name the
+    /// built-in library doesn't have). Only these can be renamed or deleted:
+    /// Strong imports find built-in ones by their exact name.
+    public var isCustom: Bool { !ExerciseCatalog.contains(name) }
 }
 
 public struct WorkoutRecord: Codable, Sendable, FetchableRecord, PersistableRecord {
