@@ -308,6 +308,17 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(listed.map(\.sessionCount) == [1, 0])
     }
 
+    @Test func recreatingADeletedRunKeepsItARun() throws {
+        let db = try AppDatabase.inMemory()
+        let run = try ExerciseStore.create(name: "Trail Run", kind: .cardio, in: db)
+        try log(run.id, in: db)
+        try ExerciseStore.delete(id: run.id, in: db)
+        // The sheet starts on Barbell.
+        let again = try ExerciseStore.create(name: "Trail Run", kind: .barbell, in: db)
+        #expect(again.id == run.id)
+        #expect(again.exerciseKind == .cardio)
+    }
+
     @Test func importFindsARenamedExerciseByItsOldName() throws {
         let db = try AppDatabase.inMemory()
         let exercise = try ExerciseStore.create(name: "Bayesian Curl", kind: .machine, in: db)

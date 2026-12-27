@@ -42,7 +42,12 @@ public enum ExerciseStore {
                     throw CreateError.alreadyExists(existing.name)
                 }
                 existing.name = trimmed
-                existing.kind = kind.rawValue
+                // The type decides which numbers a set shows and keeps, so a run
+                // or plank with history stays one, whatever the sheet says.
+                let staysTimed = existing.exerciseKind.isTimed || kind.isTimed
+                if try !staysTimed || !isLogged(existing.id, in: db) {
+                    existing.kind = kind.rawValue
+                }
                 existing.archivedAt = nil
                 try existing.update(db)
                 return existing
