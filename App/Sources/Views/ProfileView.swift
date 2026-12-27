@@ -48,12 +48,6 @@ struct ProfileView: View {
             .sheet(isPresented: $showImportHelp) {
                 ImportHelpSheet()
             }
-            .fileImporter(isPresented: $showImporter,
-                          allowedContentTypes: [.commaSeparatedText, .plainText]) { result in
-                if case .success(let url) = result {
-                    Task { importMessage = await model.importStrongCSV(from: url) }
-                }
-            }
             .alert("Strong Import", isPresented: .init(
                 get: { importMessage != nil },
                 set: { if !$0 { importMessage = nil } })) {
@@ -240,6 +234,14 @@ struct ProfileView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                // On the row, not the screen: SwiftUI ignores a fileImporter
+                // nested inside another one, and BackupRows has its own.
+                .fileImporter(isPresented: $showImporter,
+                              allowedContentTypes: [.commaSeparatedText, .plainText]) { result in
+                    if case .success(let url) = result {
+                        Task { importMessage = await model.importStrongCSV(from: url) }
+                    }
+                }
                 Button {
                     showImportHelp = true
                 } label: {
