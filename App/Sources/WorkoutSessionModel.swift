@@ -331,8 +331,22 @@ final class WorkoutSessionModel {
 
     /// Sets created while editing history are logged sets, not plans: they
     /// carry a completion time so finishing logic and stats treat them as real.
-    private var newSetCompletion: Date? {
-        isEditor ? (finishedAt ?? startedAt) : nil
+    /// One with no numbers yet isn't logged until some are typed.
+    private func newSetCompletion(weight: Double?, reps: Int?) -> Date? {
+        guard isEditor, weight != nil || reps != nil else { return nil }
+        return finishedAt ?? startedAt
+    }
+
+    /// Sets added since the history editor opened. Erasing their numbers makes
+    /// them unlogged again; sets that were already in history stay logged.
+    @ObservationIgnored private var addedWhileEditing: Set<String> = []
+
+    /// Closes the history editor: saves what is still debounced and drops sets
+    /// that never got any numbers.
+    func finishEditing() {
+        guard isEditor, let db, let workoutId else { return }
+        flushPendingSaves()
+        try? SessionStore.removeUnloggedSets(workoutId: workoutId, in: db)
     }
 
     func finishSummary() -> (duration: Int, volume: Double, sets: Int, prs: [FinishPR]) {
@@ -419,6 +433,9 @@ final class WorkoutSessionModel {
               let s = exercises[e].sets.firstIndex(where: { $0.id == setId }) else { return }
         exercises[e].sets[s].weight = weight
         exercises[e].sets[s].reps = reps
+        if isEditor, !exercises[e].sets[s].completed || addedWhileEditing.contains(setId) {
+            exercises[e].sets[s].completedAt = newSetCompletion(weight: weight, reps: reps)
+        }
         schedulePersist(setId: setId, itemId: exerciseId)
     }
 
@@ -443,9 +460,10 @@ final class WorkoutSessionModel {
                              isWarmup: warmup,
                              weight: last?.weight,
                              reps: last?.reps,
-                             completedAt: newSetCompletion,
+                             completedAt: newSetCompletion(weight: last?.weight, reps: last?.reps),
                              restSeconds: last?.restSeconds)
         exercises[e].sets.append(set)
+        if isEditor { addedWhileEditing.insert(set.id) }
         persist(set, itemId: exerciseId)
     }
 
@@ -484,8 +502,9 @@ final class WorkoutSessionModel {
             let prev = position <= previous.count ? previous[position - 1] : previous.last
             let set = SessionSet(id: UUID().uuidString, position: position, isWarmup: false,
                                  weight: prev?.weight, reps: prev?.reps,
-                                 completedAt: newSetCompletion)
+                                 completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
             exercises[index].sets.append(set)
+            if isEditor { addedWhileEditing.insert(set.id) }
             persist(set, itemId: item.id)
         }
         expandedExerciseIds.insert(item.id)
@@ -525,8 +544,9 @@ final class WorkoutSessionModel {
             let prev = position <= previous.count ? previous[position - 1] : previous.last
             let set = SessionSet(id: UUID().uuidString, position: position, isWarmup: false,
                                  weight: prev?.weight, reps: prev?.reps,
-                                 completedAt: newSetCompletion)
+                                 completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
             sets.append(set)
+            if isEditor { addedWhileEditing.insert(set.id) }
             persist(set, itemId: itemId)
         }
         exercises[index] = SessionExercise(id: itemId, exerciseId: exerciseId, name: name,
