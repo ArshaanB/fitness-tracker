@@ -65,9 +65,7 @@ struct HistoryView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .appBackground()
             .navigationTitle("History")
-            // Records and charts are derived from history, so recompute
-            // whenever the editor closes.
-            .sheet(item: $editingWorkout, onDismiss: { model.refresh() }) { workout in
+            .sheet(item: $editingWorkout) { workout in
                 WorkoutEditorSheet(workoutId: workout.id)
             }
             .alert("A workout is already in progress.", isPresented: .init(
