@@ -42,13 +42,19 @@ Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
 
 ## 3. Try the change
 
+At most two simulators may be booted on the Mac at a time ("iOS testing" in `CLAUDE.md`). This block stops without booting if two others are running:
+
 ```bash
+OTHERS=$(xcrun simctl list devices booted | grep -F "(Booted)" | grep -vF " $SIM (")
+[ "$(printf %s "$OTHERS" | grep -c .)" -lt 2 ] || { echo "Not booting, already running: $OTHERS"; exit 1; }
 xcrun simctl list devices | grep -qF "$SIM (" || xcrun simctl create "$SIM" "iPhone 17 Pro"
 xcrun simctl bootstatus "$SIM" -b
 xcrun simctl install "$SIM" build/verify/Build/Products/Debug-iphonesimulator/FitnessTracker.app
 SIMCTL_CHILD_SEED_CSV=1 SIMCTL_CHILD_UITAB=history \
   xcrun simctl launch --terminate-running-process "$SIM" com.arshaanbhimani.fitnesstracker
 ```
+
+If it stops, do step 5 meanwhile and try again every few minutes. If the same two are still running after about 30 minutes, tell Arshaan their names and ask. Don't shut them down yourself.
 
 Use the changed feature the way a person would. For a bug, repeat the exact steps that used to break it. Tap and type with the iOS Simulator tools if you have them, always passing `$SIM` as the device. Otherwise use the launch hooks, each prefixed `SIMCTL_CHILD_`:
 
@@ -72,6 +78,12 @@ Screenshot every changed screen plus one nearby screen, then open each image and
 sleep 5; mkdir -p build/verify/shots; xcrun simctl io "$SIM" screenshot build/verify/shots/NAME.png
 ```
 
+Once you have the screenshots, or as soon as you stop to fix something or wait for an answer, shut the simulator down so other sessions can use theirs. Step 3 boots it again if you need it:
+
+```bash
+xcrun simctl shutdown "$SIM"
+```
+
 ## 5. Code review
 
 Run the `code-review` skill with `high` as its argument, on this change only. Handle the findings as the "Code review" section of `CLAUDE.md` says. That skill doesn't rate findings P0 or P1, so rate them yourself: P0 is a crash, lost or wrong workout data, or an unusable app; P1 is a feature that doesn't work properly in normal use.
@@ -79,6 +91,8 @@ Run the `code-review` skill with `high` as its argument, on this change only. Ha
 Fix the valid ones this change caused, then start again from step 1.
 
 ## 6. Report and clean up
+
+Delete the simulator even if the run failed or is being paused or abandoned:
 
 ```bash
 xcrun simctl delete "$SIM"
