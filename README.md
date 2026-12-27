@@ -17,6 +17,7 @@ A native iOS strength-training log, built as a personal replacement for [Strong]
 - **Templates** — structure only (exercises, set counts, rest times); target numbers always come from your last real session.
 - **Consistency** — Monday-based training weeks with a configurable weekly goal, goal-colored week bars, and streak tracking. Body weight logging with a trend chart.
 - **Strong import** — share the CSV from Strong's "Export workouts" straight into the app (it's a registered CSV handler), or pick the file from Profile → Import. Idempotent: re-importing only adds what's new. *Only Strong's CSV format is supported.*
+- **Backup file** — Profile → Export backup saves everything to one file; Restore from backup puts it back.
 - **lbs / kg** — switch display units freely; storage is canonical (pounds) so history and records stay exact in both.
 - Everything is offline-first: logging never touches the network. (A Supabase-backed account/backup sync exists behind a feature flag, awaiting a polish pass.)
 
