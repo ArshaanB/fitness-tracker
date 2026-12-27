@@ -37,7 +37,7 @@ struct ExercisesView: View {
                         Text("No exercises yet")
                             .font(.headline)
                             .foregroundStyle(Theme.ink)
-                        Text("Exercises appear here after your first workout or a Strong CSV import from Profile.")
+                        Text("Exercises appear here once you log them in a workout, or after a Strong CSV import from Profile.")
                             .font(.footnote)
                             .foregroundStyle(Theme.inkSecondary)
                             .multilineTextAlignment(.center)
