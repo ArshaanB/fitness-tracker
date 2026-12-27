@@ -4,7 +4,7 @@ import GRDB
 /// Fully loaded workout history, ordered ascending by start date.
 /// 8 years of training is ~13k sets — cheap to hold in memory, and it keeps
 /// records/PRs derived rather than stored (edits recompute for free).
-public struct LoadedSet: Identifiable, Sendable {
+public struct LoadedSet: Identifiable, Sendable, RecordScorable {
     public let id: String
     public let position: Int
     public let isWarmup: Bool
