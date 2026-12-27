@@ -341,9 +341,18 @@ final class SyncModel {
             from: SupabaseSource(client: client, userId: userId))
         try Task.checkCancellation()  // the sheet was closed during the download
         pendingDecision = nil  // past this point, closing the sheet changes nothing
-        try await Task.detached {
-            try snapshot.store(in: db, replacingLocalData: replacingLocalData)
-        }.value
+        // No owner while saving: if the app is killed in between, the next
+        // sign-in asks what to keep instead of trusting a stale marker.
+        let previousOwner = ownerUserId
+        ownerUserId = nil
+        do {
+            try await Task.detached {
+                try snapshot.store(in: db, replacingLocalData: replacingLocalData)
+            }.value
+        } catch {
+            ownerUserId = previousOwner
+            throw error
+        }
         ownerUserId = userId
         appModel.refresh()
         touchSyncDate()
