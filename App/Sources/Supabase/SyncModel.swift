@@ -38,22 +38,42 @@ final class SyncModel {
         UserDefaults.standard.object(forKey: "lastSyncedAt") as? Date
 
     /// The account id the local database belongs to (nil = never synced).
-    private var ownerUserId: String? {
-        get { UserDefaults.standard.string(forKey: "syncOwnerUserId") }
-        set { UserDefaults.standard.set(newValue, forKey: "syncOwnerUserId") }
+    private func ownerUserId() throws -> String? {
+        try db.flatMap { try SyncOwner.load(from: $0) }
+    }
+
+    /// The owner used to live in UserDefaults; carry it over once.
+    private func adoptLegacyOwner(in db: DatabaseQueue) {
+        let key = "syncOwnerUserId"
+        guard let legacy = UserDefaults.standard.string(forKey: key) else { return }
+        do {
+            if try SyncOwner.load(from: db) == nil { try SyncOwner.set(legacy, in: db) }
+            UserDefaults.standard.removeObject(forKey: key)
+        } catch {
+            // Kept for the next launch.
+        }
     }
 
     private let client = SupabaseClient(supabaseURL: SupabaseConfig.url,
                                         supabaseKey: SupabaseConfig.publishableKey)
     private var db: DatabaseQueue?
     private var pushTask: Task<Void, Never>?
+    private var signOutTask: Task<Void, Never>?
 
     func configure(db: DatabaseQueue) async {
         self.db = db
+        adoptLegacyOwner(in: db)
         // currentSession is the locally cached session: no network, so a dead
         // wifi moment at launch can't sign the user out of the UI. Token
         // refresh happens inside the SDK when requests are made.
         if let session = client.auth.currentSession {
+            let userId = session.user.id.uuidString
+            // An unreadable owner is no reason to sign out; push() checks again.
+            guard (try? ownerUserId() == userId) ?? true else {
+                // The app was closed before sign-in finished.
+                signOut(scope: .local)
+                return
+            }
             email = session.user.email
             status = .idle
         }
@@ -70,6 +90,8 @@ final class SyncModel {
     /// the merge choice first.
     @discardableResult
     func verify(email: String, code: String, appModel: AppModel) async throws -> Bool {
+        signOutTask?.cancel()  // gives up on a server that isn't answering
+        await signOutTask?.value
         let session = try await client.auth.verifyOTP(email: email, token: code, type: .email)
         self.email = session.user.email
         status = .idle
@@ -77,29 +99,31 @@ final class SyncModel {
 
         guard let db else { return true }
         do {
-            let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
-            let serverWorkouts = try await serverWorkoutCount()
-
-            switch (ownerUserId, localWorkouts) {
-            case (userId, _):
+            let owner = try ownerUserId()
+            if owner == userId {
                 // Same account as before: business as usual.
                 pushSoon()
+                return true
+            }
+            let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
+            let serverWorkouts = try await serverWorkoutCount(userId: userId)
+            try Task.checkCancellation()  // the sheet was closed meanwhile
+
+            switch (owner, localWorkouts) {
             case (.some, _):
                 // Different account owns the local data. That data is theirs
                 // (already in their cloud if they ever synced); this account
                 // gets its own cloud state.
-                try await replaceLocalWithCloud(userId: userId, appModel: appModel)
+                try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
+            case (nil, 0) where serverWorkouts > 0:
+                try await restoreFromCloud(replacingLocalData: false, userId: userId, appModel: appModel)
             case (nil, 0):
-                ownerUserId = userId
-                if serverWorkouts > 0 {
-                    try await restoreAll()
-                    appModel.refresh()
-                }
-                touchSyncDate()
+                try SyncOwner.set(userId, in: db)
+                pushSoon()
             case (nil, _) where serverWorkouts == 0:
                 // Their own first backup: claim the local data and push it.
-                ownerUserId = userId
-                await push()
+                try SyncOwner.set(userId, in: db)
+                pushSoon()  // its own task: closing the sheet must not cancel it
             case (nil, let count):
                 // Unowned local data AND existing cloud data: only the user
                 // knows which one is truth.
@@ -107,38 +131,70 @@ final class SyncModel {
                 return false
             }
         } catch {
-            status = .error(friendly(error))
+            // The phone still holds what it held before. Staying signed in on
+            // top of it would mix two accounts' workouts.
+            signOut(scope: .local)
+            throw RestoreFailure()
         }
         return true
     }
 
-    /// Resolves the merge choice from AuthSheet.
-    func resolveDecision(uploadLocal: Bool, appModel: AppModel) async {
-        guard case .mergeConflict = pendingDecision,
-              let userId = client.auth.currentSession?.user.id.uuidString else {
+    /// Resolves the merge choice from AuthSheet. Throws with the choice still
+    /// pending when the cloud data couldn't be downloaded, so it can be retried.
+    func resolveDecision(uploadLocal: Bool, appModel: AppModel) async throws {
+        guard let decision = pendingDecision else { return }
+        guard let userId = client.auth.currentSession?.user.id.uuidString else {
+            signOut(scope: .local)
+            throw RestoreFailure()
+        }
+        if uploadLocal {
+            if let db { try SyncOwner.set(userId, in: db) }
             pendingDecision = nil
+            pushSoon()
             return
         }
-        pendingDecision = nil
         do {
-            if uploadLocal {
-                ownerUserId = userId
-                await push()
-            } else {
-                try await replaceLocalWithCloud(userId: userId, appModel: appModel)
-            }
+            try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
         } catch {
-            status = .error(friendly(error))
+            if status == .signedOut {
+                // Closing the sheet already signed out.
+            } else if client.auth.currentSession == nil || Task.isCancelled {
+                // The server ended the session, or the sheet is gone: only a
+                // new sign-in can retry.
+                signOut(scope: .local)
+            } else {
+                pendingDecision = decision
+                status = .error(friendly(error))
+            }
+            throw RestoreFailure()
         }
     }
 
-    func signOut() async {
+    /// The sheet closed. Without an answer the phone's data has no owner, so
+    /// sign-in isn't finished; signing in again asks again.
+    func abandonDecision() {
+        if pendingDecision != nil { signOut(scope: .local) }
+    }
+
+    struct RestoreFailure: LocalizedError {
+        var errorDescription: String? {
+            "Couldn't load this account's data, so nothing on this phone was changed. Please try again."
+        }
+    }
+
+    /// `.local` leaves the account's other devices signed in.
+    func signOut(scope: SignOutScope = .global) {
         pushTask?.cancel()
         pushTask = nil
         pendingDecision = nil
-        try? await client.auth.signOut()
         email = nil
         status = .signedOut
+        // Not awaited, so a slow server doesn't hold up the app. verify() ends
+        // it first, or it could remove the session of the next sign-in. The
+        // local session goes at once, so a repeat call has nothing left to do.
+        if client.auth.currentSession != nil {
+            signOutTask = Task { try? await client.auth.signOut(scope: scope) }
+        }
         // Local data and its owner marker stay: the same user signing back in
         // continues seamlessly; a different user triggers the wipe path.
     }
@@ -164,6 +220,12 @@ final class SyncModel {
 
     func push() async {
         guard let db, status != .signedOut, status != .syncing else { return }
+        // Never upload data this account doesn't own, e.g. another account's
+        // history that is still here because the switch failed to download.
+        guard let owner = try? ownerUserId(), owner == client.auth.currentSession?.user.id.uuidString else {
+            status = .error("This phone's data isn't linked to this account. Sign out, then sign in again.")
+            return
+        }
         status = .syncing
         do {
             let entries: [OutboxEntry] = try await db.read { d in
@@ -245,7 +307,7 @@ final class SyncModel {
         case "settings":
             let settings = try SettingsStore.load(from: db)
             try await client.from("settings")
-                .upsert(ServerSettings(weeklyGoal: settings.weeklyGoal, unit: settings.unit))
+                .upsert(CloudSettings(weeklyGoal: settings.weeklyGoal, unit: settings.unit))
                 .execute()
         default:
             break
@@ -262,74 +324,65 @@ final class SyncModel {
         }
     }
 
-    private struct ServerSettings: Codable, Sendable {
-        let weeklyGoal: Int
-        let unit: String
-    }
-
     // MARK: - Restore
 
-    private func serverWorkoutCount() async throws -> Int {
-        try await client.from("workout")
-            .select("id", head: true, count: .exact).execute().count ?? 0
+    /// The Authorization header for `userId`'s rows; throws without a valid
+    /// session. The SDK would send the request anyway, and row-level security
+    /// answers those with empty tables instead of an error.
+    private nonisolated static func bearer(_ client: SupabaseClient, userId: String) async throws -> String {
+        let session = try await client.auth.session
+        guard session.user.id.uuidString == userId else { throw AuthError.sessionMissing }
+        return "Bearer \(session.accessToken)"
     }
 
-    /// Wipes local data and pulls this account's cloud state.
-    private func replaceLocalWithCloud(userId: String, appModel: AppModel) async throws {
+    private func serverWorkoutCount(userId: String) async throws -> Int {
+        let bearer = try await Self.bearer(client, userId: userId)
+        guard let count = try await client.from("workout")
+            .select("id", head: true, count: .exact)
+            .setHeader(name: "Authorization", value: bearer)
+            .execute().count else {
+            throw URLError(.cannotParseResponse)
+        }
+        return count
+    }
+
+    /// Downloads this account's cloud state in full, and only then touches
+    /// local data or its owner. On any failure both stay as they were.
+    private func restoreFromCloud(replacingLocalData: Bool, userId: String,
+                                  appModel: AppModel) async throws {
         guard let db else { return }
-        try await Task.detached { try AppDatabase.wipeAllData(in: db) }.value
-        ownerUserId = userId
-        try await restoreAll()
+        status = .syncing  // holds off push() meanwhile
+        let snapshot = try await CloudSnapshot.download(
+            from: SupabaseSource(client: client, userId: userId))
+        try Task.checkCancellation()  // the sheet was closed during the download
+        pendingDecision = nil  // past this point, closing the sheet changes nothing
+        try await Task.detached {
+            try snapshot.store(in: db, replacingLocalData: replacingLocalData, owner: userId)
+        }.value
         appModel.refresh()
         touchSyncDate()
+        setStatusIfSignedIn(.idle)
+        pushSoon()  // local rows that were kept still need their backup
     }
 
-    /// Full pull into an EMPTY local store (callers wipe first when needed).
-    /// Paginates: PostgREST caps un-ranged selects at 1000 rows, which would
-    /// silently truncate an 8-year history.
-    private func restoreAll() async throws {
-        guard let db else { return }
-        let exercises: [ExerciseRecord] = try await fetchAll("exercise")
-        let templates: [TemplateRecord] = try await fetchAll("template")
-        let templateItems: [TemplateItemRecord] = try await fetchAll("templateItem")
-        let workouts: [WorkoutRecord] = try await fetchAll("workout")
-        let workoutItems: [WorkoutItemRecord] = try await fetchAll("workoutItem")
-        let workoutSets: [WorkoutSetRecord] = try await fetchAll("workoutSet")
-        let bodyWeights: [BodyWeightRecord] = try await fetchAll("bodyWeight")
-        let serverSettings: [ServerSettings] = try await fetchAll("settings")
+    private struct SupabaseSource: CloudSource {
+        let client: SupabaseClient
+        let userId: String
 
-        try await db.write { d in
-            for record in exercises { try record.save(d) }
-            for record in templates { try record.save(d) }
-            for record in templateItems { try record.save(d) }
-            for record in workouts { try record.save(d) }
-            for record in workoutItems { try record.save(d) }
-            for record in workoutSets { try record.save(d) }
-            for record in bodyWeights { try record.save(d) }
-            if let s = serverSettings.first {
-                try SettingsRecord(weeklyGoal: s.weeklyGoal, unit: s.unit).save(d)
+        func page<T: Codable & Sendable>(of table: String, orderedBy key: String,
+                                         from: Int, to: Int) async throws -> CloudPage<T> {
+            let bearer = try await SyncModel.bearer(client, userId: userId)
+            let response: PostgrestResponse<[T]> = try await client.from(table)
+                .select(count: .exact)
+                .order(key)
+                .range(from: from, to: to)
+                .setHeader(name: "Authorization", value: bearer)
+                .execute()
+            guard let total = response.count else {
+                throw URLError(.cannotParseResponse)
             }
-            // The restore's own inserts re-triggered the outbox; the server
-            // already has these rows. (Callers guarantee the store was empty,
-            // so nothing else can be queued.)
-            try d.execute(sql: "DELETE FROM outbox")
+            return CloudPage(rows: response.value, total: total)
         }
-    }
-
-    private func fetchAll<T: Codable & Sendable>(_ table: String) async throws -> [T] {
-        var all: [T] = []
-        var from = 0
-        let pageSize = 1000
-        while true {
-            let page: [T] = try await client.from(table).select()
-                .order("id")
-                .range(from: from, to: from + pageSize - 1)
-                .execute().value
-            all.append(contentsOf: page)
-            if page.count < pageSize { break }
-            from += pageSize
-        }
-        return all
     }
 
     private func touchSyncDate() {
