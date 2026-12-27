@@ -34,4 +34,15 @@ public struct SetNumbers: Equatable, Sendable {
         case .barbell, .dumbbell, .machine, .bodyweight: SetNumbers(weight: weight, reps: reps)
         }
     }
+
+    /// The numbers after an edit. Values this kind has no field for, like the
+    /// distance of a weighted carry, are kept, with one exception: a time or
+    /// distance typed into a set once logged as reps replaces the reps, which
+    /// would otherwise still count toward volume.
+    public func edited(for kind: ExerciseKind, _ change: (inout SetNumbers) -> Void) -> SetNumbers {
+        var new = self
+        change(&new)
+        if new != self, kind.isTimed, !new.kept(for: kind).isEmpty { new.reps = nil }
+        return new
+    }
 }

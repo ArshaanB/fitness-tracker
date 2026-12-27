@@ -438,11 +438,11 @@ final class WorkoutSessionModel {
     func updateSet(exerciseId: String, setId: String, _ change: (inout SetNumbers) -> Void) {
         guard let e = exercises.firstIndex(where: { $0.id == exerciseId }),
               let s = exercises[e].sets.firstIndex(where: { $0.id == setId }) else { return }
-        change(&exercises[e].sets[s].numbers)
-        // Typing a time into a run once logged as reps replaces the reps: no
-        // field shows them, but they would still count toward volume.
-        let shown = exercises[e].sets[s].numbers.kept(for: exercises[e].kind)
-        if !shown.isEmpty { exercises[e].sets[s].numbers = shown }
+        let old = exercises[e].sets[s].numbers
+        let new = old.edited(for: exercises[e].kind, change)
+        // Fields also report the value they were filled with on opening.
+        guard new != old else { return }
+        exercises[e].sets[s].numbers = new
         if isEditor, !exercises[e].sets[s].completed || addedWhileEditing.contains(setId) {
             exercises[e].sets[s].completedAt = newSetCompletion(exercises[e].sets[s].numbers)
         }
