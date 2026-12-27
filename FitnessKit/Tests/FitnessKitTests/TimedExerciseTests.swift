@@ -185,3 +185,30 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
         #expect(try HistoryStore.loadAll(from: db)[0].exercises[2].sets.map(\.distance) == [2.3])
     }
 }
+
+@Suite struct SetNumbersEditTests {
+    private let carry = SetNumbers(weight: 100, reps: 1, seconds: 40, distance: 0.1)
+
+    @Test func editingALiftKeepsItsTimeAndDistance() {
+        #expect(carry.edited(for: .dumbbell) { $0.weight = 110 }
+            == SetNumbers(weight: 110, reps: 1, seconds: 40, distance: 0.1))
+        #expect(carry.edited(for: .dumbbell) { $0.reps = nil }
+            == SetNumbers(weight: 100, seconds: 40, distance: 0.1))
+    }
+
+    @Test func fillingAFieldWithItsOwnValueChangesNothing() {
+        #expect(carry.edited(for: .dumbbell) { $0.reps = 1 } == carry)
+        #expect(carry.edited(for: .cardio) { $0.seconds = 40 } == carry)
+    }
+
+    @Test func typingATimeReplacesReps() {
+        #expect(SetNumbers(reps: 45).edited(for: .duration) { $0.seconds = 50 } == SetNumbers(seconds: 50))
+        #expect(SetNumbers(weight: 25, reps: 1, seconds: 45).edited(for: .duration) { $0.seconds = 50 }
+            == SetNumbers(weight: 25, seconds: 50))
+    }
+
+    @Test func clearingTheOnlyTimeKeepsReps() {
+        #expect(SetNumbers(reps: 45, seconds: 30).edited(for: .duration) { $0.seconds = nil }
+            == SetNumbers(reps: 45))
+    }
+}
