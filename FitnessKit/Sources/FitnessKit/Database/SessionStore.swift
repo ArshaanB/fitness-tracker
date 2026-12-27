@@ -263,6 +263,7 @@ public enum SessionStore {
             if var workout = try WorkoutRecord.fetchOne(db, key: workoutId) {
                 workout.finishedAt = stamp
                 try workout.update(db)
+                try ExerciseStore.restoreLogged(in: workout, db: db)
             }
             return true
         }

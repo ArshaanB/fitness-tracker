@@ -40,7 +40,7 @@ final class WorkoutSessionModel {
     struct SessionExercise: Identifiable {
         let id: String  // workoutItem id
         let exerciseId: String
-        let name: String
+        var name: String
         let kind: ExerciseKind
         var position: Int
         var restSeconds: Int?
@@ -571,6 +571,24 @@ final class WorkoutSessionModel {
             changed.append((exercises[i].id, i + 1))
         }
         if !changed.isEmpty { try? SessionStore.updateItemPositions(changed, in: db) }
+    }
+
+    /// Shows an exercise's new name in the running workout and its rest timer.
+    func exerciseRenamed(exerciseId: String, to newName: String) {
+        guard let old = exercises.first(where: { $0.exerciseId == exerciseId })?.name else { return }
+        for i in exercises.indices where exercises[i].exerciseId == exerciseId {
+            exercises[i].name = newName
+        }
+        guard var rest else { return }
+        if rest.exerciseName == old { rest.exerciseName = newName }
+        // nextSetText's two forms: "Bench" must not match "Bench Press set 2".
+        if let text = rest.nextText,
+           text.hasPrefix(old + " set ") || text.hasPrefix(old + " warm-up") {
+            rest.nextText = newName + text.dropFirst(old.count)
+        }
+        self.rest = rest
+        persistRestTimer()
+        scheduleRestNotification()
     }
 
     func removeExercise(exerciseId: String) {
