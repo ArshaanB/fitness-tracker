@@ -9,7 +9,7 @@ import UserNotifications
 @MainActor
 @Observable
 final class WorkoutSessionModel {
-    struct SessionSet: Identifiable {
+    struct SessionSet: Identifiable, RecordScorable {
         let id: String
         var position: Int
         var isWarmup: Bool
@@ -50,10 +50,15 @@ final class WorkoutSessionModel {
     }
 
     struct FinishPR: Identifiable {
-        var id: String { name }
+        let exerciseId: String
         let name: String
-        let e1RM: Double
-        let previousBest: Double?
+        let record: PersonalRecord
+        var id: String {
+            switch record {
+            case .estimatedOneRepMax: "\(exerciseId)-e1rm"
+            case .reps: "\(exerciseId)-reps"
+            }
+        }
     }
 
     /// Editor mode: the same session machinery pointed at a FINISHED workout
@@ -331,15 +336,15 @@ final class WorkoutSessionModel {
     }
 
     func finishSummary() -> (duration: Int, volume: Double, sets: Int, prs: [FinishPR]) {
-        let prs = exercises.compactMap { exercise -> FinishPR? in
-            let best = exercise.sets.filter { $0.completed && !$0.isWarmup }
-                .compactMap(\.e1RM).max()
-            guard let best else { return nil }
-            if let baseline = exercise.baselineE1RM {
-                guard best > baseline else { return nil }
-                return FinishPR(name: exercise.name, e1RM: best, previousBest: baseline)
-            }
-            return FinishPR(name: exercise.name, e1RM: best, previousBest: nil)
+        // An exercise can appear twice in one workout; score it once, in the
+        // order it was first performed.
+        var seen: Set<String> = []
+        let prs = exercises.filter { seen.insert($0.exerciseId).inserted }.flatMap { exercise in
+            let sets = exercises.filter { $0.exerciseId == exercise.exerciseId }
+                .flatMap(\.sets).filter(\.completed)
+            return PersonalRecord.set(by: sets, bestE1RM: exercise.baselineE1RM,
+                                      bestReps: exercise.baselineReps)
+                .map { FinishPR(exerciseId: exercise.exerciseId, name: exercise.name, record: $0) }
         }
         return (Int(Date().timeIntervalSince(startedAt)), completedVolume, completedSets, prs)
     }
