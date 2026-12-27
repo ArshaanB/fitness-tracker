@@ -127,12 +127,12 @@ public enum ExerciseStore {
 
     private static func find(_ name: String, excluding id: String? = nil,
                              in db: Database) throws -> ExerciseRecord? {
-        let all = try ExerciseRecord.fetchAll(db).filter { $0.id != id }
-        // One still in use wins over a deleted one.
-        let records = all.filter { $0.archivedAt == nil } + all.filter { $0.archivedAt != nil }
-        // Then an exact match: an imported library may hold two spellings.
-        let matches = records.filter { isSame($0.name, name) }
-        return matches.first { $0.name == name && $0.archivedAt == nil } ?? matches.first
+        let matches = try ExerciseRecord.fetchAll(db).filter { $0.id != id && isSame($0.name, name) }
+        // One still in use wins over a deleted one, then an exact match wins:
+        // an imported library may hold two spellings.
+        let active = matches.filter { $0.archivedAt == nil }
+        return active.first { $0.name == name } ?? active.first
+            ?? matches.first { $0.name == name } ?? matches.first
     }
 
     static func isSame(_ a: String, _ b: String) -> Bool {
