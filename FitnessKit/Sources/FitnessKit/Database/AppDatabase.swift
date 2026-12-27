@@ -128,12 +128,15 @@ public enum AppDatabase {
     /// which is why the outbox is cleared LAST: a wipe (e.g. switching
     /// accounts) must leave nothing queued to push.
     public static func wipeAllData(in dbQueue: DatabaseQueue) throws {
-        try dbQueue.write { db in
-            for table in syncedTables.reversed() {
-                try db.execute(sql: "DELETE FROM \(table)")
-            }
-            try db.execute(sql: "DELETE FROM outbox")
+        try dbQueue.write { try wipeAllData($0) }
+    }
+
+    /// Same wipe inside a caller's transaction, so it can roll back with it.
+    static func wipeAllData(_ db: Database) throws {
+        for table in syncedTables.reversed() {
+            try db.execute(sql: "DELETE FROM \(table)")
         }
+        try db.execute(sql: "DELETE FROM outbox")
     }
 
     public static func open(at path: String) throws -> DatabaseQueue {
