@@ -92,7 +92,7 @@ struct WorkoutDetailView: View {
         } message: {
             Text("Every set from \(workout.name) will be removed. Records and charts recompute without it.")
         }
-        .sheet(isPresented: $showEditor, onDismiss: { model.refresh() }) {
+        .sheet(isPresented: $showEditor) {
             WorkoutEditorSheet(workoutId: initial.id)
         }
         // Deleted from inside the editor: nothing left to show here.
