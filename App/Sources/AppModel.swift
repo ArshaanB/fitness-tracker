@@ -33,6 +33,8 @@ final class AppModel {
     private(set) var bestRepsByExerciseId: [String: Int] = [:]
     /// Every exercise in the database, logged or not.
     private(set) var exerciseRecords: [ExerciseRecord] = []
+    /// Bumped by every exercise added outside a reload.
+    @ObservationIgnored private var exerciseWrites = 0
     var exerciseNames: [String: String] {
         Dictionary(uniqueKeysWithValues: exerciseRecords.map { ($0.id, $0.name) })
     }
@@ -73,6 +75,7 @@ final class AppModel {
     /// templates so records, rings, and lists reflect the database.
     func reload() async throws {
         guard let db else { return }
+        let writesBefore = exerciseWrites
         let result = try await Task.detached(priority: .userInitiated) {
             try Self.loadEverything(db: db)
         }.value
@@ -81,7 +84,9 @@ final class AppModel {
         exercises = result.exercises
         bestE1RMByExerciseId = result.bestE1RM
         bestRepsByExerciseId = result.bestReps
-        exerciseRecords = result.exerciseRecords
+        // An exercise added while this load ran isn't in its result.
+        exerciseRecords = exerciseWrites == writesBefore
+            ? result.exerciseRecords : try ExerciseStore.all(from: db)
         lastRestByExerciseId = result.lastRest
         templates = result.templates
         workoutsAscending = result.workoutsAscending
@@ -158,6 +163,7 @@ final class AppModel {
         guard let db else { throw CocoaError(.fileNoSuchFile) }
         let record = try ExerciseStore.create(name: name, kind: kind, in: db)
         exerciseRecords.append(record)
+        exerciseWrites += 1
         return record
     }
 
@@ -173,6 +179,7 @@ final class AppModel {
                                                           in: db) else { return nil }
             if !exerciseRecords.contains(where: { $0.id == record.id }) {
                 exerciseRecords.append(record)
+                exerciseWrites += 1
             }
             return record
         }

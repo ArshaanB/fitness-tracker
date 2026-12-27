@@ -30,6 +30,10 @@ struct WorkoutEditorSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        // Covers Done, the chevron and swiping the sheet away.
+        .onDisappear {
+            if editor.finishEditing() { model.refresh() }
+        }
         .onAppear {
             guard case .loading = state, let db = model.db else { return }
             editor.configure(db: db)

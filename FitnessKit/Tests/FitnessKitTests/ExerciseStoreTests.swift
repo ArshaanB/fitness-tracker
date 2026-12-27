@@ -86,6 +86,42 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(summary.exercisesCreated == 0)
         #expect(try ExerciseStore.all(from: db).map(\.id) == [picked.id])
     }
+
+    @Test func importReusesACreatedExerciseIgnoringCase() throws {
+        let db = try AppDatabase.inMemory()
+        let created = try ExerciseStore.create(name: "sled push", kind: .machine, in: db)
+        let csv = """
+        Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds
+        2026-01-05 10:00:00,"A",45m,"Sled Push",1,135,8.0,0,0.0
+        """
+        try StrongImporter.run(try StrongImport.parse(csv: csv), into: db)
+        #expect(try ExerciseStore.all(from: db).map(\.id) == [created.id])
+    }
+
+    /// Adding a never-logged exercise to a past workout and leaving it blank
+    /// must not leave a set, or the exercise, in history.
+    @Test func blankSetsAddedToAPastWorkoutAreDropped() throws {
+        let db = try AppDatabase.inMemory()
+        let logged = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        let blank = try ExerciseStore.create(name: "Sled Pull", kind: .machine, in: db)
+        let id = try SessionStore.start(template: nil, name: "A", at: t0, into: db).workout.id
+        let kept = WorkoutItemRecord(workoutId: id, exerciseId: logged.id, position: 1)
+        try SessionStore.insertItem(kept, in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: kept.id, position: 1, weight: 90,
+                                                    reps: 10, completedAt: t0), in: db)
+        // Unfinished: planned blank sets are left alone.
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: kept.id, position: 2), in: db)
+        #expect(try !SessionStore.removeUnloggedSets(workoutId: id, in: db))
+        #expect(try SessionStore.finish(workoutId: id, at: t0, in: db))
+
+        let added = WorkoutItemRecord(workoutId: id, exerciseId: blank.id, position: 2)
+        try SessionStore.insertItem(added, in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: added.id, position: 1), in: db)
+        #expect(try SessionStore.removeUnloggedSets(workoutId: id, in: db))
+        let exercises = try #require(try HistoryStore.loadAll(from: db).first).exercises
+        #expect(exercises.map(\.name) == ["Sled Push"])
+        #expect(exercises.first?.sets.count == 1)
+    }
 }
 
 @Suite struct ExerciseCatalogTests {

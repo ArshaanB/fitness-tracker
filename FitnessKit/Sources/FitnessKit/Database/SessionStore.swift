@@ -268,6 +268,36 @@ public enum SessionStore {
         }
     }
 
+    /// Drops sets of a finished workout that were added in the history editor
+    /// but never given numbers, and exercises left empty by that. Returns true
+    /// if anything was dropped.
+    @discardableResult
+    public static func removeUnloggedSets(workoutId: String,
+                                          in dbQueue: DatabaseQueue) throws -> Bool {
+        try dbQueue.write { db in
+            let itemIds = try String.fetchAll(db, sql: """
+                SELECT DISTINCT workoutItemId FROM workoutSet
+                WHERE completedAt IS NULL AND weight IS NULL AND reps IS NULL
+                  AND seconds IS NULL AND distance IS NULL
+                  AND workoutItemId IN (SELECT wi.id FROM workoutItem wi
+                    JOIN workout w ON w.id = wi.workoutId
+                    WHERE w.id = ? AND w.finishedAt IS NOT NULL)
+                """, arguments: [workoutId])
+            for id in itemIds {
+                try db.execute(sql: """
+                    DELETE FROM workoutSet WHERE workoutItemId = ?
+                      AND completedAt IS NULL AND weight IS NULL AND reps IS NULL
+                      AND seconds IS NULL AND distance IS NULL
+                    """, arguments: [id])
+                try db.execute(sql: """
+                    DELETE FROM workoutItem WHERE id = ?
+                      AND NOT EXISTS (SELECT 1 FROM workoutSet WHERE workoutItemId = workoutItem.id)
+                    """, arguments: [id])
+            }
+            return !itemIds.isEmpty
+        }
+    }
+
     public static func discard(workoutId: String, in dbQueue: DatabaseQueue) throws {
         _ = try dbQueue.write { try WorkoutRecord.deleteOne($0, key: workoutId) }
     }
