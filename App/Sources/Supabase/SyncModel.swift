@@ -105,28 +105,43 @@ final class SyncModel {
                 return false
             }
         } catch {
+            guard ownerUserId == userId else {
+                // The phone still holds what it held before. Staying signed in
+                // on top of it would mix two accounts' workouts.
+                await signOut()
+                throw RestoreFailure()
+            }
             setStatusIfSignedIn(.error(friendly(error)))
         }
         return true
     }
 
-    /// Resolves the merge choice from AuthSheet.
-    func resolveDecision(uploadLocal: Bool, appModel: AppModel) async {
+    /// Resolves the merge choice from AuthSheet. Throws with the choice still
+    /// pending when the cloud data couldn't be downloaded, so it can be retried.
+    func resolveDecision(uploadLocal: Bool, appModel: AppModel) async throws {
         guard case .mergeConflict = pendingDecision,
               let userId = client.auth.currentSession?.user.id.uuidString else {
             pendingDecision = nil
             return
         }
-        pendingDecision = nil
+        if uploadLocal {
+            pendingDecision = nil
+            ownerUserId = userId
+            await push()
+            return
+        }
         do {
-            if uploadLocal {
-                ownerUserId = userId
-                await push()
-            } else {
-                try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
-            }
+            try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
+            pendingDecision = nil
         } catch {
             setStatusIfSignedIn(.error(friendly(error)))
+            throw RestoreFailure()
+        }
+    }
+
+    struct RestoreFailure: LocalizedError {
+        var errorDescription: String? {
+            "Couldn't download this account's data, so nothing on this phone was changed. Please try again."
         }
     }
 
@@ -279,12 +294,8 @@ final class SyncModel {
                                   appModel: AppModel) async throws {
         guard let db else { return }
         status = .syncing  // holds off push() meanwhile
-        let snapshot = try await CloudSnapshot.download(from: SupabaseSource(client: client))
-        // Without a session, row-level security returns empty tables rather
-        // than an error, so an expired sign-in would look like an empty account.
-        guard client.auth.currentSession?.user.id.uuidString == userId else {
-            throw AuthError.sessionMissing
-        }
+        let snapshot = try await CloudSnapshot.download(
+            from: SupabaseSource(client: client, userId: userId))
         try await Task.detached {
             try snapshot.store(in: db, replacingLocalData: replacingLocalData)
         }.value
@@ -296,13 +307,20 @@ final class SyncModel {
 
     private struct SupabaseSource: CloudSource {
         let client: SupabaseClient
+        let userId: String
 
         func page<T: Codable & Sendable>(of table: String, orderedBy key: String,
                                          from: Int, to: Int) async throws -> CloudPage<T> {
+            // If the token can't be refreshed, the SDK sends the request without
+            // it, and row-level security answers with empty tables instead of an
+            // error. Asking for the session here throws in that case.
+            let session = try await client.auth.session
+            guard session.user.id.uuidString == userId else { throw AuthError.sessionMissing }
             let response: PostgrestResponse<[T]> = try await client.from(table)
                 .select(count: .exact)
                 .order(key)
                 .range(from: from, to: to)
+                .setHeader(name: "Authorization", value: "Bearer \(session.accessToken)")
                 .execute()
             guard let total = response.count else {
                 throw URLError(.cannotParseResponse)

@@ -73,11 +73,11 @@ struct AuthSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.inkSecondary)
                     actionButton("Use my cloud data (replace phone)", disabled: false) {
-                        await sync.resolveDecision(uploadLocal: false, appModel: model)
+                        try await sync.resolveDecision(uploadLocal: false, appModel: model)
                         dismiss()
                     }
                     actionButton("Upload phone data to this account", disabled: false) {
-                        await sync.resolveDecision(uploadLocal: true, appModel: model)
+                        try await sync.resolveDecision(uploadLocal: true, appModel: model)
                         dismiss()
                     }
                     Text("Uploading merges the phone's workouts into the account. Replacing discards the phone's unlinked workouts.")
