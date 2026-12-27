@@ -67,7 +67,8 @@ public struct CloudSnapshot: Sendable {
     public func store(in dbQueue: DatabaseQueue, replacingLocalData: Bool) throws {
         try dbQueue.write { db in
             if replacingLocalData { try AppDatabase.wipeAllData(db) }
-            for record in exercises { try record.save(db) }
+            let lastQueued = try Int64.fetchOne(db, sql: "SELECT MAX(seq) FROM outbox") ?? 0
+            for record in exercises { try Self.save(record, db) }
             for record in templates { try record.save(db) }
             for record in templateItems { try record.save(db) }
             for record in workouts { try record.save(db) }
@@ -77,10 +78,26 @@ public struct CloudSnapshot: Sendable {
             if let settings {
                 try SettingsRecord(weeklyGoal: settings.weeklyGoal, unit: settings.unit).save(db)
             }
-            // These inserts re-triggered the outbox; the server already has
-            // the rows.
-            try db.execute(sql: "DELETE FROM outbox")
+            // These writes re-triggered the outbox; the server already has the
+            // rows. Local changes queued before them still need their backup.
+            try db.execute(sql: "DELETE FROM outbox WHERE seq > ?", arguments: [lastQueued])
         }
+    }
+
+    /// Exercise names are unique, so a kept local exercise with the same name
+    /// as a cloud one is folded into it.
+    private static func save(_ exercise: ExerciseRecord, _ db: Database) throws {
+        let clash = try ExerciseRecord
+            .filter(Column("name") == exercise.name && Column("id") != exercise.id)
+            .fetchOne(db)
+        guard let clash else { return try exercise.save(db) }
+        try db.execute(sql: "UPDATE exercise SET name = id WHERE id = ?", arguments: [clash.id])
+        try exercise.save(db)
+        for table in ["templateItem", "workoutItem"] {
+            try db.execute(sql: "UPDATE \(table) SET exerciseId = ? WHERE exerciseId = ?",
+                           arguments: [exercise.id, clash.id])
+        }
+        try clash.delete(db)
     }
 
     /// Paginates: PostgREST caps un-ranged selects at 1000 rows, which would

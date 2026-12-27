@@ -151,13 +151,19 @@ private func restore(_ cloud: FakeCloud, into db: DatabaseQueue, replacing: Bool
         #expect(try contents(of: db) == before)
     }
 
+    /// The phone's template uses an exercise the account also has, under a
+    /// different id. It keeps working and still gets backed up.
     @Test func restoreWithoutReplacingKeepsLocalRows() async throws {
-        let db = try AppDatabase.inMemory()
-        try BodyWeightStore.log(weight: 180, at: t0, in: db)
+        let db = try phoneWithData()
+        _ = try await db.write { try WorkoutRecord.deleteAll($0) }
+        let queuedBefore = try contents(of: db)["outbox"]
         try await restore(.account(), into: db, replacing: false)
 
         let after = try contents(of: db)
         #expect(after["bodyWeight"]?.count == 2)
         #expect(after["workout"]?.count == 1)
+        #expect(after["exercise"]?.map { $0["id"] as String } == ["cloud-ex"])
+        #expect(after["templateItem"]?.map { $0["exerciseId"] as String } == ["cloud-ex", "cloud-ex"])
+        #expect(after["outbox"] == queuedBefore)
     }
 }

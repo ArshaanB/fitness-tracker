@@ -17,6 +17,7 @@ struct AuthSheet: View {
     @State private var email = ""
     @State private var code = ""
     @State private var busy = false
+    @State private var actionTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @FocusState private var focused: Bool
 
@@ -102,6 +103,8 @@ struct AuthSheet: View {
                 }
             }
             .onAppear { focused = true }
+            // Closing the sheet calls off a restore that is still downloading.
+            .onDisappear { actionTask?.cancel() }
         }
         .presentationDetents([.medium])
     }
@@ -111,11 +114,13 @@ struct AuthSheet: View {
         Button {
             busy = true
             errorMessage = nil
-            Task {
+            actionTask = Task {
                 do {
                     try await action()
                 } catch {
                     errorMessage = "\(error.localizedDescription)"
+                    // The code is used up, so a retry starts with a new one.
+                    if error is SyncModel.RestoreFailure, sync.status == .signedOut { step = .email }
                 }
                 busy = false
             }
