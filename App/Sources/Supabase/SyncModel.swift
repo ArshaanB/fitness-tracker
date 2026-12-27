@@ -47,6 +47,7 @@ final class SyncModel {
                                         supabaseKey: SupabaseConfig.publishableKey)
     private var db: DatabaseQueue?
     private var pushTask: Task<Void, Never>?
+    private var signOutTask: Task<Void, Never>?
 
     func configure(db: DatabaseQueue) async {
         self.db = db
@@ -75,6 +76,7 @@ final class SyncModel {
     /// the merge choice first.
     @discardableResult
     func verify(email: String, code: String, appModel: AppModel) async throws -> Bool {
+        await signOutTask?.value
         let session = try await client.auth.verifyOTP(email: email, token: code, type: .email)
         self.email = session.user.email
         status = .idle
@@ -88,7 +90,7 @@ final class SyncModel {
         guard let db else { return true }
         do {
             let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
-            let serverWorkouts = try await serverWorkoutCount()
+            let serverWorkouts = try await serverWorkoutCount(userId: userId)
             try Task.checkCancellation()  // the sheet was closed meanwhile
 
             switch (ownerUserId, localWorkouts) {
@@ -169,9 +171,9 @@ final class SyncModel {
         pendingDecision = nil
         email = nil
         status = .signedOut
-        // Drops the local session at once, then tells the server. Not awaited:
-        // a slow reply must not hold up the app or undo a newer sign-in.
-        Task { try? await client.auth.signOut(scope: scope) }
+        // Not awaited, so a slow server doesn't hold up the app. verify() waits
+        // for it instead, or it could remove the session of the next sign-in.
+        signOutTask = Task { try? await client.auth.signOut(scope: scope) }
         // Local data and its owner marker stay: the same user signing back in
         // continues seamlessly; a different user triggers the wipe path.
     }
@@ -303,9 +305,21 @@ final class SyncModel {
 
     // MARK: - Restore
 
-    private func serverWorkoutCount() async throws -> Int {
+    /// The Authorization header for `userId`'s rows; throws without a valid
+    /// session. The SDK would send the request anyway, and row-level security
+    /// answers those with empty tables instead of an error.
+    private nonisolated static func bearer(_ client: SupabaseClient, userId: String) async throws -> String {
+        let session = try await client.auth.session
+        guard session.user.id.uuidString == userId else { throw AuthError.sessionMissing }
+        return "Bearer \(session.accessToken)"
+    }
+
+    private func serverWorkoutCount(userId: String) async throws -> Int {
+        let bearer = try await Self.bearer(client, userId: userId)
         guard let count = try await client.from("workout")
-            .select("id", head: true, count: .exact).execute().count else {
+            .select("id", head: true, count: .exact)
+            .setHeader(name: "Authorization", value: bearer)
+            .execute().count else {
             throw URLError(.cannotParseResponse)
         }
         return count
@@ -337,16 +351,12 @@ final class SyncModel {
 
         func page<T: Codable & Sendable>(of table: String, orderedBy key: String,
                                          from: Int, to: Int) async throws -> CloudPage<T> {
-            // If the token can't be refreshed, the SDK sends the request without
-            // it, and row-level security answers with empty tables instead of an
-            // error. Asking for the session here throws in that case.
-            let session = try await client.auth.session
-            guard session.user.id.uuidString == userId else { throw AuthError.sessionMissing }
+            let bearer = try await SyncModel.bearer(client, userId: userId)
             let response: PostgrestResponse<[T]> = try await client.from(table)
                 .select(count: .exact)
                 .order(key)
                 .range(from: from, to: to)
-                .setHeader(name: "Authorization", value: "Bearer \(session.accessToken)")
+                .setHeader(name: "Authorization", value: bearer)
                 .execute()
             guard let total = response.count else {
                 throw URLError(.cannotParseResponse)
