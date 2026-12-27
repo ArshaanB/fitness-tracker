@@ -12,11 +12,13 @@ public protocol RecordScorable {
 }
 
 extension RecordScorable {
-    /// The one axis this set competes on: distance, else time, else estimated
-    /// 1RM when weighted, else reps (weight empty or 0).
+    /// The one axis this set competes on. With reps: estimated 1RM when
+    /// weighted, else reps (weight empty or 0). Without: distance, else time.
     public var score: (axis: RecordAxis, value: Double)? {
-        if let distance, distance > 0 { return (.distance, distance) }
-        if let seconds, seconds > 0 { return (.seconds, seconds) }
+        if (reps ?? 0) <= 0 {
+            if let distance, distance > 0 { return (.distance, distance) }
+            if let seconds, seconds > 0 { return (.seconds, seconds) }
+        }
         if let weight, weight > 0 { return e1RM.map { (.e1RM, $0) } }
         return reps.map { (.reps, Double($0)) }
     }

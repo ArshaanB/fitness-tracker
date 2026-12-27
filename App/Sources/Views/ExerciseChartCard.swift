@@ -180,7 +180,7 @@ struct ExerciseChartCard: View {
             crosshair = nil
         }
         .onAppear {
-            metric = availableMetrics[0]
+            if !availableMetrics.contains(metric) { metric = availableMetrics[0] }
             // Open focused on the trailing month, anchored to the LAST SESSION
             // (the domain's padded end can sit months past it on long
             // histories); pinch out for more, double-tap for everything.

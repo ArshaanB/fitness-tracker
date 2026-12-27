@@ -32,11 +32,12 @@ public enum ExerciseKind: String, Codable, Sendable, CaseIterable {
     /// weight or reps. Nil for everything logged as weight and reps.
     static func inferTimed(name: String, loggedSets: some Collection<SetNumbers>) -> ExerciseKind? {
         let key = ExerciseStore.matchKey(name)
-        if let entry = ExerciseCatalog.entries.first(where: { ExerciseStore.matchKey($0.name) == key }) {
-            return entry.kind.isTimed ? entry.kind : nil
+        if let entry = ExerciseCatalog.entries.first(where: { ExerciseStore.matchKey($0.name) == key }),
+           entry.kind.isTimed {
+            return entry.kind
         }
         let filled = loggedSets.filter { !$0.isEmpty }
-        let timed = filled.filter { $0.isTimed && ($0.weight ?? 0) <= 0 && ($0.reps ?? 0) <= 0 }
+        let timed = filled.filter { $0.isTimed && ($0.weight ?? 0) <= 0 }
         guard timed.count * 2 > filled.count else { return nil }
         return timed.contains { ($0.distance ?? 0) > 0 } ? .cardio : .duration
     }

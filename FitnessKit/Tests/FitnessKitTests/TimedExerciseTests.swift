@@ -77,6 +77,14 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
         #expect(ExerciseBests().ratio(of: timed(600)) == nil)
     }
 
+    /// Strong can export a stray time on a lifting set. It is still a lift.
+    @Test func repsOutrankAStrayTime() {
+        let set = LoadedSet(id: "1", position: 1, isWarmup: false, weight: 90, reps: 10, seconds: 30)
+        #expect(PersonalRecord.set(by: [set], over: ExerciseBests(e1RM: 100))
+                == [.estimatedOneRepMax(120, previous: 100)])
+        #expect(!set.numbers.isTimed)
+    }
+
     @Test func leadingAxisFollowsKindThenData() {
         let both = ExerciseBests(seconds: 1200, distance: 4)
         #expect(both.leadingAxis(for: .cardio) == .distance)
@@ -137,6 +145,7 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
         try add("Trail Run", "bodyweight", [SetNumbers(seconds: 1800, distance: 2.3)], day: 4)
         try add("Bench Press (Barbell)", "barbell", [SetNumbers(weight: 185, reps: 5)], day: 5)
         try add("Sled Push", "machine", [], day: 6)
+        try add("Mountain Climber", "bodyweight", [SetNumbers(seconds: 60)], day: 7)
         let before = try db.read { try Row.fetchAll($0, sql: "SELECT * FROM workoutSet ORDER BY id") }
 
         try migrator.migrate(db)
@@ -146,7 +155,8 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
                 .reduce(into: [String: String]()) { $0[$1["name"]] = $1["kind"] }
         }
         #expect(kinds == ["Plank": "duration", "Running (Treadmill)": "cardio", "Wall Sits": "duration",
-                          "Trail Run": "cardio", "Bench Press (Barbell)": "barbell", "Sled Push": "machine"])
+                          "Trail Run": "cardio", "Bench Press (Barbell)": "barbell", "Sled Push": "machine",
+                          "Mountain Climber": "duration"])
         let after = try db.read { try Row.fetchAll($0, sql: "SELECT * FROM workoutSet ORDER BY id") }
         #expect(before == after)
     }

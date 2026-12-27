@@ -127,7 +127,7 @@ enum Format {
     /// Converted display number, trimmed: "3", "2.35".
     static func distance(_ storedMiles: Double) -> String {
         let value = (unit.displayDistance(storedMiles) * 100).rounded() / 100
-        return value.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(value)) : String(value)
+        return value.truncatingRemainder(dividingBy: 1) == 0 ? String(format: "%.0f", value) : String(value)
     }
 
     /// A record's number and its unit, apart so they can be styled apart.

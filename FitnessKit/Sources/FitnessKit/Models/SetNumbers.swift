@@ -19,8 +19,10 @@ public struct SetNumbers: Equatable, Sendable {
         weight == nil && reps == nil && seconds == nil && distance == nil
     }
 
-    /// Has a time or a distance.
-    public var isTimed: Bool { (seconds ?? 0) > 0 || (distance ?? 0) > 0 }
+    /// Has a time or a distance and no reps, so the clock is what counts.
+    public var isTimed: Bool {
+        (reps ?? 0) <= 0 && ((seconds ?? 0) > 0 || (distance ?? 0) > 0)
+    }
 
     /// Only what this kind of exercise has fields for. Used when copying an old
     /// set into a new one, so a run once logged as reps can't pass on numbers
