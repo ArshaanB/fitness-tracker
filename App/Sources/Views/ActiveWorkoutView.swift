@@ -184,6 +184,8 @@ struct ActiveWorkoutView: View {
     /// whoever presented it, so plain dismiss.
     private func close() {
         if session.isEditor {
+            // Set edits save on a short delay; closing must not outrun it.
+            session.flushPendingSaves()
             dismiss()
         } else {
             session.isPresented = false

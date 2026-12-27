@@ -30,9 +30,12 @@ struct WorkoutEditorSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        // Covers Done, the chevron and swiping the sheet away.
+        // Swiping the sheet away skips the Done button's save. Records and
+        // charts are derived from history, so recompute them here, after the
+        // save: the presenter's onDismiss runs first and would read old sets.
         .onDisappear {
-            if editor.finishEditing() { model.refresh() }
+            editor.finishEditing()
+            model.refresh()
         }
         .onAppear {
             guard case .loading = state, let db = model.db else { return }

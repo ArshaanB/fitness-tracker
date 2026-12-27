@@ -342,13 +342,11 @@ final class WorkoutSessionModel {
     @ObservationIgnored private var addedWhileEditing: Set<String> = []
 
     /// Closes the history editor: saves what is still debounced and drops sets
-    /// that never got any numbers. Returns true if that changed the database.
-    func finishEditing() -> Bool {
-        guard isEditor, let db, let workoutId else { return false }
-        let hadPending = !pendingSaves.isEmpty
+    /// that never got any numbers.
+    func finishEditing() {
+        guard isEditor, let db, let workoutId else { return }
         flushPendingSaves()
-        let dropped = (try? SessionStore.removeUnloggedSets(workoutId: workoutId, in: db)) ?? false
-        return hadPending || dropped
+        try? SessionStore.removeUnloggedSets(workoutId: workoutId, in: db)
     }
 
     func finishSummary() -> (duration: Int, volume: Double, sets: Int, prs: [FinishPR]) {
