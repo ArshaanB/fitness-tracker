@@ -42,7 +42,7 @@ Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
 
 ## 3. Try the change
 
-At most two simulators may be booted on the Mac at a time ("iOS testing" in `CLAUDE.md`). This block stops without booting if two others are running:
+At most two simulators may be booted on the Mac at a time ("iOS testing" in Arshaan's personal `~/.claude/CLAUDE.md`). This block stops without booting if two others are running:
 
 ```bash
 OTHERS=$(xcrun simctl list devices booted | grep -F "(Booted)" | grep -vF " $SIM (")
