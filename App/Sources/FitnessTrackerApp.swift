@@ -14,6 +14,7 @@ struct FitnessTrackerApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
+                .disabled(model.isRestoring)
                 .environment(model)
                 .environment(session)
                 .environment(sync)

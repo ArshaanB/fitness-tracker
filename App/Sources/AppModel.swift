@@ -45,6 +45,9 @@ final class AppModel {
     private(set) var currentStreak = 0
     private(set) var weeklyAverage = 0.0
     private(set) var db: DatabaseQueue?
+    /// True while a restore replaces the database. The whole app is disabled
+    /// meanwhile, so nothing can be logged into data that's being replaced.
+    private(set) var isRestoring = false
 
     func bootstrap() async {
         do {
@@ -184,17 +187,24 @@ final class AppModel {
     }
 
     /// Replaces all local data with a file from `openBackup`. What was here
-    /// before is kept next to the database as before-restore.sqlite.
+    /// before is kept next to the database as before-restore-<time>.sqlite, a
+    /// new file each time so a second restore can't destroy the first copy.
     func restoreBackup(from url: URL) async throws -> DatabaseBackup.Summary {
         guard let db else { throw CocoaError(.fileNoSuchFile) }
+        isRestoring = true
+        defer { isRestoring = false }
         let summary = try await Task.detached(priority: .userInitiated) {
             defer { Self.discardPickedBackup(url) }
             let support = try FileManager.default.url(for: .applicationSupportDirectory,
                                                       in: .userDomainMask,
                                                       appropriateFor: nil, create: true)
+            let time = Date().formatted(.verbatim(
+                "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits)-\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
+                locale: Locale(identifier: "en_US_POSIX"), timeZone: .current,
+                calendar: Calendar(identifier: .gregorian)))
             return try DatabaseBackup.restore(
                 from: url, into: db,
-                safetyCopy: support.appendingPathComponent("before-restore.sqlite"))
+                safetyCopy: support.appendingPathComponent("before-restore-\(time).sqlite"))
         }.value
         try await reload()
         return summary

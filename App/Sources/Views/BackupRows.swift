@@ -12,6 +12,8 @@ struct BackupRows: View {
         let summary: DatabaseBackup.Summary
     }
 
+    private static let activeWorkoutMessage = "Finish or discard your current workout first."
+
     @State private var document: BackupDocument?
     @State private var showExporter = false
     @State private var showImporter = false
@@ -34,7 +36,7 @@ struct BackupRows: View {
             Divider().overlay(Theme.hairline).padding(.leading, 14)
             row("Restore from backup", "Replaces everything in the app with a backup file.") {
                 if session.isActive {
-                    message = "Finish or discard your current workout first."
+                    message = Self.activeWorkoutMessage
                 } else {
                     showImporter = true
                 }
@@ -128,6 +130,12 @@ struct BackupRows: View {
         isWorking = true
         Task {
             defer { isWorking = false }
+            // A workout may have been started while the file was being checked.
+            guard !session.isActive else {
+                AppModel.discardPickedBackup(url)
+                message = Self.activeWorkoutMessage
+                return
+            }
             do {
                 let summary = try await model.restoreBackup(from: url)
                 // A backup made mid-workout brings that workout back.
