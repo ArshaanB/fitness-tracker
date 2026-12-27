@@ -268,6 +268,40 @@ public enum SessionStore {
         }
     }
 
+    /// Drops sets that were added in the history editor but never given
+    /// numbers, then renumbers the rest. An exercise with nothing but blank
+    /// sets keeps its first one: the user added it on purpose, and a run or a
+    /// plank has no weight or reps to type. Returns true if anything changed.
+    @discardableResult
+    public static func removeUnloggedSets(workoutId: String,
+                                          in dbQueue: DatabaseQueue) throws -> Bool {
+        try dbQueue.write { db in
+            guard try WorkoutRecord.fetchOne(db, key: workoutId)?.finishedAt != nil else { return false }
+            var changed = false
+            for item in try WorkoutItemRecord.filter(Column("workoutId") == workoutId).fetchAll(db) {
+                let sets = try WorkoutSetRecord
+                    .filter(Column("workoutItemId") == item.id)
+                    .order(Column("position"))
+                    .fetchAll(db)
+                func isBlank(_ set: WorkoutSetRecord) -> Bool {
+                    set.completedAt == nil && set.weight == nil && set.reps == nil
+                        && set.seconds == nil && set.distance == nil
+                }
+                var kept = sets.filter { !isBlank($0) }
+                if kept.isEmpty { kept = Array(sets.prefix(1)) }
+                guard kept.count < sets.count else { continue }
+                changed = true
+                let keptIds = Set(kept.map(\.id))
+                for set in sets where !keptIds.contains(set.id) { try set.delete(db) }
+                for (index, var set) in kept.enumerated() where set.position != index + 1 {
+                    set.position = index + 1
+                    try set.update(db)
+                }
+            }
+            return changed
+        }
+    }
+
     public static func discard(workoutId: String, in dbQueue: DatabaseQueue) throws {
         _ = try dbQueue.write { try WorkoutRecord.deleteOne($0, key: workoutId) }
     }

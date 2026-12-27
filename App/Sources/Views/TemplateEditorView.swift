@@ -193,58 +193,90 @@ struct TemplateEditorView: View {
 }
 
 /// Searchable exercise chooser used by the template editor and mid-workout
-/// add. Multi-select: tap rows to check any number of exercises, then commit
-/// them all with one Add.
+/// add. Lists the user's own exercises, then the built-in ones they haven't
+/// used, and creates new ones. Multi-select: tap rows to check any number of
+/// exercises, then commit them all with one Add.
 struct ExercisePickerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var searching = false
     // Ordered: exercises are added in the order they were tapped.
     @State private var selectedIds: [String] = []
+    @State private var showCreate = false
+    /// Created from this picker, newest first; pinned to the top so the new
+    /// row is visible even above a long history.
+    @State private var createdIds: [String] = []
 
     /// Single-select (replace flows): tapping a row picks it immediately.
     var singleSelect = false
     var title = "Add Exercises"
-    let onPick: ([ExerciseHistory]) -> Void
+    let onPick: ([ExerciseRecord]) -> Void
 
-    private var filtered: [ExerciseHistory] {
-        guard !search.isEmpty else { return model.exercises }
-        return model.exercises.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    private var addTitle: String {
+        selectedIds.count > 1 ? "Add \(selectedIds.count)" : "Add"
+    }
+
+    private var trimmedSearch: String {
+        search.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func matching(_ choices: [ExerciseChoice]) -> [ExerciseChoice] {
+        choices.filter { $0.matches(search: trimmedSearch) }
     }
 
     var body: some View {
+        let yours = ExerciseChoice.yours(records: model.exerciseRecords, histories: model.exercises)
+        let catalog = ExerciseChoice.catalog(excluding: model.exerciseRecords)
+        let created = createdIds.compactMap { id in yours.first { $0.id == id } }
+        let shownYours = matching(created + yours.filter { !createdIds.contains($0.id) })
+        let shownCatalog = matching(catalog)
+
         NavigationStack {
-            List(filtered) { exercise in
-                let selected = selectedIds.contains(exercise.id)
-                Button {
-                    if singleSelect {
-                        onPick([exercise])
-                        dismiss()
-                    } else if selected {
-                        selectedIds.removeAll { $0 == exercise.id }
-                    } else {
-                        selectedIds.append(exercise.id)
+            List {
+                Section {
+                    Button {
+                        showCreate = true
+                    } label: {
+                        Label(trimmedSearch.isEmpty ? "Create exercise" : "Create \u{201C}\(trimmedSearch)\u{201D}",
+                              systemImage: "plus.circle.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
                     }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(exercise.name)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                            Text("\(exercise.sessionCount) sessions")
-                                .font(.caption)
-                                .foregroundStyle(Theme.inkTertiary)
-                        }
-                        Spacer()
-                        if !singleSelect {
-                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                                .font(.title3)
-                                .foregroundStyle(selected ? Theme.accent : Theme.inkTertiary.opacity(0.4))
-                        }
+                }
+                if !shownYours.isEmpty {
+                    Section("Your exercises") {
+                        ForEach(shownYours) { row($0, in: yours + catalog) }
+                    }
+                }
+                if !shownCatalog.isEmpty {
+                    Section("All exercises") {
+                        ForEach(shownCatalog) { row($0, in: yours + catalog) }
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Search exercises")
+            .listStyle(.insetGrouped)
+            // The workout list behind Replace passes its row spacing down.
+            .listRowSpacing(0)
+            .searchable(text: $search, isPresented: $searching, prompt: "Search exercises")
+            .safeAreaInset(edge: .bottom) {
+                // An open search field hides the toolbar, and Add with it.
+                if searching, !singleSelect, !selectedIds.isEmpty {
+                    Button {
+                        commit(selectedIds, from: yours + catalog)
+                    } label: {
+                        Text(addTitle)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -253,16 +285,72 @@ struct ExercisePickerView: View {
                 }
                 if !singleSelect {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(selectedIds.count > 1 ? "Add \(selectedIds.count)" : "Add") {
-                            let byId = Dictionary(uniqueKeysWithValues: model.exercises.map { ($0.id, $0) })
-                            onPick(selectedIds.compactMap { byId[$0] })
-                            dismiss()
+                        Button(addTitle) {
+                            commit(selectedIds, from: yours + catalog)
                         }
                         .fontWeight(.semibold)
                         .disabled(selectedIds.isEmpty)
                     }
                 }
             }
+            .sheet(isPresented: $showCreate, onDismiss: finishCreate) {
+                CreateExerciseSheet(initialName: trimmedSearch) { record in
+                    createdIds.insert(record.id, at: 0)
+                    selectedIds.append(record.id)
+                    search = ""
+                    searching = false
+                }
+            }
         }
+    }
+
+    private func row(_ choice: ExerciseChoice, in all: [ExerciseChoice]) -> some View {
+        let selected = selectedIds.contains(choice.id)
+        return Button {
+            if singleSelect {
+                commit([choice.id], from: all)
+            } else if selected {
+                selectedIds.removeAll { $0 == choice.id }
+            } else {
+                selectedIds.append(choice.id)
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(choice.name)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                    // Built-in rows stay one line: "not logged yet" on every
+                    // one of them would only be noise.
+                    if choice.exerciseId != nil {
+                        Text(choice.sessionCount == 0 ? "Not logged yet"
+                                                      : "\(choice.sessionCount) sessions")
+                            .font(.caption)
+                            .foregroundStyle(Theme.inkTertiary)
+                    }
+                }
+                Spacer()
+                if !singleSelect {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selected ? Theme.accent : Theme.inkTertiary.opacity(0.4))
+                }
+            }
+        }
+    }
+
+    private func commit(_ ids: [String], from all: [ExerciseChoice]) {
+        let byId = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        onPick(model.resolve(ids.compactMap { byId[$0] }))
+        dismiss()
+    }
+
+    /// Replacing an exercise takes one pick, so creating one is the pick. Runs
+    /// after the create sheet is gone: dismissing both at once drops one.
+    private func finishCreate() {
+        guard singleSelect, let id = createdIds.first,
+              let record = model.exerciseRecords.first(where: { $0.id == id }) else { return }
+        onPick([record])
+        dismiss()
     }
 }

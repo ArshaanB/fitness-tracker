@@ -48,8 +48,9 @@ struct ActiveWorkoutView: View {
             // which a hand-rolled per-frame gesture reproduces without jitter.
             List {
                 ForEach(session.exercises) { exercise in
-                    ExerciseSessionCard(exercise: exercise) {
-                        historyExercise = model.exercises.first { $0.id == exercise.exerciseId }
+                    let history = model.exercises.first { $0.id == exercise.exerciseId }
+                    ExerciseSessionCard(exercise: exercise, hasHistory: history != nil) {
+                        historyExercise = history
                     }
                     // Collapse everything the moment a reorder lift starts:
                     // uniform compact rows stop the hover swap from
@@ -361,6 +362,8 @@ private struct ExerciseSessionCard: View {
     @Environment(AppModel.self) private var model
     @Environment(WorkoutSessionModel.self) private var session
     let exercise: WorkoutSessionModel.SessionExercise
+    /// False until the exercise is in a finished workout: there is nothing to chart.
+    let hasHistory: Bool
     let onShowHistory: () -> Void
 
     @State private var showRemoveConfirm = false
@@ -397,14 +400,16 @@ private struct ExerciseSessionCard: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Options for \(exercise.name)")
                 }
-                Button(action: onShowHistory) {
-                    Image(systemName: "chart.xyaxis.line")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 30, height: 30)
-                        .background(Theme.accent.opacity(0.09), in: Circle())
+                if hasHistory {
+                    Button(action: onShowHistory) {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .frame(width: 30, height: 30)
+                            .background(Theme.accent.opacity(0.09), in: Circle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.inkTertiary)

@@ -167,7 +167,7 @@ struct ProfileView: View {
                 .padding(14)
                 Divider().overlay(Theme.hairline).padding(.leading, 14)
                 Button {
-                    Task { await sync.signOut() }
+                    sync.signOut()
                 } label: {
                     Text("Sign out")
                         .font(.subheadline.weight(.medium))

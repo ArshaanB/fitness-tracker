@@ -34,7 +34,7 @@ struct WorkoutEditorSheet: View {
         // charts are derived from history, so recompute them here, after the
         // save: the presenter's onDismiss runs first and would read old sets.
         .onDisappear {
-            editor.flushPendingSaves()
+            editor.finishEditing()
             model.refresh()
         }
         .onAppear {
