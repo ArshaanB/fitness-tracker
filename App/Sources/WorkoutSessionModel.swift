@@ -553,6 +553,40 @@ final class WorkoutSessionModel {
 
     // MARK: - Rest timer
 
+    /// Ends the rest at its end date while the app is in the foreground. Lives
+    /// here rather than in a view so it runs whether the workout is on screen
+    /// or minimized.
+    @ObservationIgnored private var restEndTask: Task<Void, Never>?
+    @ObservationIgnored private var isInBackground = false
+
+    private func scheduleRestEnd() {
+        restEndTask?.cancel()
+        restEndTask = nil
+        guard let rest, !isInBackground else { return }
+        let interval = rest.endDate.timeIntervalSinceNow
+        restEndTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(interval, 0))) } catch { return }
+            // A cancel can land after the sleep finishes but before this runs.
+            guard let self, !Task.isCancelled else { return }
+            // Chime here: the scheduled notification stays silent in-foreground.
+            RestChime.play()
+            self.clearRest()
+        }
+    }
+
+    /// In the background the notification is the only alert. The in-app
+    /// countdown stops there, so it can neither chime late on return nor
+    /// cancel the notification just before it is delivered.
+    func setInBackground(_ inBackground: Bool) {
+        guard inBackground != isInBackground else { return }
+        isInBackground = inBackground
+        if !inBackground, let rest, rest.endDate <= Date() {
+            clearRest()
+        } else {
+            scheduleRestEnd()
+        }
+    }
+
     private func startRest(for exercise: SessionExercise, after set: SessionSet) {
         guard let seconds = set.restSeconds ?? exercise.restSeconds, seconds > 0 else { return }
         rest = RestState(exerciseName: exercise.name,
@@ -560,6 +594,7 @@ final class WorkoutSessionModel {
                          totalSeconds: seconds,
                          nextText: nextSetText(startingAt: exercise.id))
         persistRestTimer()
+        scheduleRestEnd()
         scheduleRestNotification()
     }
 
@@ -605,6 +640,7 @@ final class WorkoutSessionModel {
                          endDate: end,
                          totalSeconds: max(defaults.integer(forKey: "restTotalSeconds"), 1),
                          nextText: defaults.string(forKey: "restNextText"))
+        scheduleRestEnd()
     }
 
     func adjustRest(by delta: Int) {
@@ -616,11 +652,14 @@ final class WorkoutSessionModel {
         } else {
             self.rest = rest
             persistRestTimer()
+            scheduleRestEnd()
             scheduleRestNotification()
         }
     }
 
     func clearRest() {
+        restEndTask?.cancel()
+        restEndTask = nil
         rest = nil
         persistRestTimer()
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["rest"])
