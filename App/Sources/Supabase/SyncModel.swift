@@ -101,7 +101,7 @@ final class SyncModel {
                 try await restoreFromCloud(replacingLocalData: false, userId: userId, appModel: appModel)
             case (nil, 0):
                 ownerUserId = userId
-                touchSyncDate()
+                pushSoon()
             case (nil, _) where serverWorkouts == 0:
                 // Their own first backup: claim the local data and push it.
                 ownerUserId = userId
@@ -328,6 +328,7 @@ final class SyncModel {
         appModel.refresh()
         touchSyncDate()
         setStatusIfSignedIn(.idle)
+        pushSoon()  // local rows that were kept still need their backup
     }
 
     private struct SupabaseSource: CloudSource {
