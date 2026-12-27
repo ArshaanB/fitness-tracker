@@ -76,6 +76,7 @@ final class SyncModel {
     /// the merge choice first.
     @discardableResult
     func verify(email: String, code: String, appModel: AppModel) async throws -> Bool {
+        signOutTask?.cancel()  // gives up on a server that isn't answering
         await signOutTask?.value
         let session = try await client.auth.verifyOTP(email: email, token: code, type: .email)
         self.email = session.user.email
@@ -140,7 +141,9 @@ final class SyncModel {
         do {
             try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
         } catch {
-            if client.auth.currentSession == nil || Task.isCancelled {
+            if status == .signedOut {
+                // Closing the sheet already signed out.
+            } else if client.auth.currentSession == nil || Task.isCancelled {
                 // The server ended the session, or the sheet is gone: only a
                 // new sign-in can retry.
                 signOut(scope: .local)
@@ -171,9 +174,12 @@ final class SyncModel {
         pendingDecision = nil
         email = nil
         status = .signedOut
-        // Not awaited, so a slow server doesn't hold up the app. verify() waits
-        // for it instead, or it could remove the session of the next sign-in.
-        signOutTask = Task { try? await client.auth.signOut(scope: scope) }
+        // Not awaited, so a slow server doesn't hold up the app. verify() ends
+        // it first, or it could remove the session of the next sign-in. The
+        // local session goes at once, so a repeat call has nothing left to do.
+        if client.auth.currentSession != nil {
+            signOutTask = Task { try? await client.auth.signOut(scope: scope) }
+        }
         // Local data and its owner marker stay: the same user signing back in
         // continues seamlessly; a different user triggers the wipe path.
     }
