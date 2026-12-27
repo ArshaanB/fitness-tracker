@@ -106,7 +106,7 @@ struct AuthSheet: View {
             // Closing the sheet calls off a restore that is still downloading.
             .onDisappear {
                 actionTask?.cancel()
-                Task { await sync.abandonDecision() }
+                sync.abandonDecision()
             }
         }
         .presentationDetents([.medium])

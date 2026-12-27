@@ -56,7 +56,7 @@ final class SyncModel {
         if let session = client.auth.currentSession {
             guard ownerUserId == session.user.id.uuidString else {
                 // The app was closed before sign-in finished.
-                await signOut(scope: .local)
+                signOut(scope: .local)
                 return
             }
             email = session.user.email
@@ -115,7 +115,7 @@ final class SyncModel {
         } catch {
             // The phone still holds what it held before. Staying signed in on
             // top of it would mix two accounts' workouts.
-            await signOut(scope: .local)
+            signOut(scope: .local)
             throw RestoreFailure()
         }
         return true
@@ -124,9 +124,9 @@ final class SyncModel {
     /// Resolves the merge choice from AuthSheet. Throws with the choice still
     /// pending when the cloud data couldn't be downloaded, so it can be retried.
     func resolveDecision(uploadLocal: Bool, appModel: AppModel) async throws {
-        guard case .mergeConflict = pendingDecision else { return }
+        guard let decision = pendingDecision else { return }
         guard let userId = client.auth.currentSession?.user.id.uuidString else {
-            await signOut(scope: .local)
+            signOut(scope: .local)
             throw RestoreFailure()
         }
         if uploadLocal {
@@ -137,21 +137,23 @@ final class SyncModel {
         }
         do {
             try await restoreFromCloud(replacingLocalData: true, userId: userId, appModel: appModel)
-            pendingDecision = nil
         } catch {
-            if client.auth.currentSession == nil {
-                // The server ended the session; only a new code can retry.
-                await signOut(scope: .local)
+            if client.auth.currentSession == nil || Task.isCancelled {
+                // The server ended the session, or the sheet is gone: only a
+                // new sign-in can retry.
+                signOut(scope: .local)
+            } else {
+                pendingDecision = decision
+                status = .error(friendly(error))
             }
-            setStatusIfSignedIn(.error(friendly(error)))
             throw RestoreFailure()
         }
     }
 
     /// The sheet closed. Without an answer the phone's data has no owner, so
     /// sign-in isn't finished; signing in again asks again.
-    func abandonDecision() async {
-        if pendingDecision != nil { await signOut(scope: .local) }
+    func abandonDecision() {
+        if pendingDecision != nil { signOut(scope: .local) }
     }
 
     struct RestoreFailure: LocalizedError {
@@ -161,13 +163,15 @@ final class SyncModel {
     }
 
     /// `.local` leaves the account's other devices signed in.
-    func signOut(scope: SignOutScope = .global) async {
+    func signOut(scope: SignOutScope = .global) {
         pushTask?.cancel()
         pushTask = nil
         pendingDecision = nil
-        try? await client.auth.signOut(scope: scope)
         email = nil
         status = .signedOut
+        // Drops the local session at once, then tells the server. Not awaited:
+        // a slow reply must not hold up the app or undo a newer sign-in.
+        Task { try? await client.auth.signOut(scope: scope) }
         // Local data and its owner marker stay: the same user signing back in
         // continues seamlessly; a different user triggers the wipe path.
     }
@@ -316,6 +320,7 @@ final class SyncModel {
         let snapshot = try await CloudSnapshot.download(
             from: SupabaseSource(client: client, userId: userId))
         try Task.checkCancellation()  // the sheet was closed during the download
+        pendingDecision = nil  // past this point, closing the sheet changes nothing
         try await Task.detached {
             try snapshot.store(in: db, replacingLocalData: replacingLocalData)
         }.value
