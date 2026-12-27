@@ -254,6 +254,8 @@ struct ProfileView: View {
                 .accessibilityLabel("How to export from Strong")
             }
             Divider().overlay(Theme.hairline).padding(.leading, 14)
+            BackupRows()
+            Divider().overlay(Theme.hairline).padding(.leading, 14)
             HStack {
                 Text("Units").font(.subheadline.weight(.medium)).foregroundStyle(Theme.ink)
                 Spacer()

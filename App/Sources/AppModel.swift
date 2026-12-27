@@ -148,6 +148,58 @@ final class AppModel {
         }
     }
 
+    // MARK: - Backup file
+
+    func exportBackup() async throws -> Data {
+        guard let db else { throw CocoaError(.fileNoSuchFile) }
+        return try await Task.detached(priority: .userInitiated) {
+            let file = FileManager.default.temporaryDirectory
+                .appendingPathComponent("export-\(UUID().uuidString).sqlite")
+            defer { try? FileManager.default.removeItem(at: file) }
+            try DatabaseBackup.export(from: db, to: file)
+            return try Data(contentsOf: file)
+        }.value
+    }
+
+    /// Copies a picked file into the app (access to the original ends with
+    /// the picker) and checks that it's a backup that can be restored.
+    func openBackup(_ url: URL) async throws -> (copy: URL, summary: DatabaseBackup.Summary) {
+        try await Task.detached(priority: .userInitiated) {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let copy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("picked-\(UUID().uuidString).sqlite")
+            try FileManager.default.copyItem(at: url, to: copy)
+            do {
+                return (copy, try DatabaseBackup.inspect(copy))
+            } catch {
+                Self.discardPickedBackup(copy)
+                throw error
+            }
+        }.value
+    }
+
+    nonisolated static func discardPickedBackup(_ url: URL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// Replaces all local data with a file from `openBackup`. What was here
+    /// before is kept next to the database as before-restore.sqlite.
+    func restoreBackup(from url: URL) async throws -> DatabaseBackup.Summary {
+        guard let db else { throw CocoaError(.fileNoSuchFile) }
+        let summary = try await Task.detached(priority: .userInitiated) {
+            defer { Self.discardPickedBackup(url) }
+            let support = try FileManager.default.url(for: .applicationSupportDirectory,
+                                                      in: .userDomainMask,
+                                                      appropriateFor: nil, create: true)
+            return try DatabaseBackup.restore(
+                from: url, into: db,
+                safetyCopy: support.appendingPathComponent("before-restore.sqlite"))
+        }.value
+        try await reload()
+        return summary
+    }
+
     func refresh() {
         Task { try? await reload() }
     }
