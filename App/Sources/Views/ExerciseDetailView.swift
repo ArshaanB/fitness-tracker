@@ -19,8 +19,7 @@ struct ExerciseDetailView: View {
                     .padding(.top, 4)
 
                 ForEach(exercise.sessions.reversed()) { session in
-                    SessionRow(session: session, bestE1RM: exercise.bestE1RM,
-                               bestReps: exercise.bestReps)
+                    SessionRow(session: session, kind: exercise.kind, bests: exercise.bests)
                 }
             }
             .padding(.horizontal, 14)
@@ -35,18 +34,13 @@ struct ExerciseDetailView: View {
         VStack(spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    if let best = exercise.bestE1RM {
-                        (Text("\(Format.wholeWeight(best)) ").font(.title.weight(.bold))
-                            + Text(Format.unitLabel).font(.subheadline.weight(.semibold))
+                    if let axis = exercise.leadingAxis, let best = exercise.bests.value(on: axis) {
+                        let record = Format.record(best, on: axis)
+                        (Text("\(record.value) ").font(.title.weight(.bold))
+                            + Text(record.unit).font(.subheadline.weight(.semibold))
                                 .foregroundStyle(Theme.inkSecondary))
                             .foregroundStyle(Theme.ink)
-                        Text("Best est. 1RM").font(.caption).foregroundStyle(Theme.inkSecondary)
-                    } else if let bestReps = exercise.bestReps {
-                        (Text("\(bestReps) ").font(.title.weight(.bold))
-                            + Text("reps").font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.inkSecondary))
-                            .foregroundStyle(Theme.ink)
-                        Text("Best set").font(.caption).foregroundStyle(Theme.inkSecondary)
+                        Text(recordLabel(axis)).font(.caption).foregroundStyle(Theme.inkSecondary)
                     } else {
                         Text("No sets yet")
                             .font(.title3.weight(.semibold))
@@ -54,7 +48,7 @@ struct ExerciseDetailView: View {
                     }
                 }
                 Spacer()
-                if exercise.bestE1RM != nil || exercise.bestReps != nil {
+                if exercise.leadingAxis != nil {
                     IntensityRing(ratio: 1, size: 44)
                 }
             }
@@ -63,8 +57,12 @@ struct ExerciseDetailView: View {
             .cardStyle()
 
             HStack(spacing: 10) {
-                if exercise.isRepOnly {
-                    recordTile("\(exercise.sessionCount)", "Sessions")
+                if exercise.leadingAxis != .e1RM {
+                    if exercise.leadingAxis == .distance, let seconds = exercise.bests.seconds {
+                        recordTile(Format.duration(Int(seconds)), "Longest time")
+                    } else {
+                        recordTile("\(exercise.sessionCount)", "Sessions")
+                    }
                     recordTile(exercise.lastDone.map {
                         $0.formatted(.relative(presentation: .named))
                     } ?? "Never", "Last done")
@@ -75,6 +73,15 @@ struct ExerciseDetailView: View {
                                "Best set")
                 }
             }
+        }
+    }
+
+    private func recordLabel(_ axis: RecordAxis) -> String {
+        switch axis {
+        case .e1RM: "Best est. 1RM"
+        case .reps: "Best set"
+        case .seconds: "Longest time"
+        case .distance: "Longest distance"
         }
     }
 
@@ -91,12 +98,12 @@ struct ExerciseDetailView: View {
 
 private struct SessionRow: View {
     let session: ExerciseHistory.Session
-    let bestE1RM: Double?
-    let bestReps: Int?
+    let kind: ExerciseKind
+    let bests: ExerciseBests
 
     var body: some View {
         HStack(spacing: 12) {
-            IntensityRing(ratio: ratio, size: 26)
+            IntensityRing(ratio: bests.ratio(of: session.bests, kind: kind), size: 26)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.date.formatted(.dateTime.weekday(.wide).month().day()))
                     .font(.subheadline.weight(.semibold))
@@ -108,13 +115,8 @@ private struct SessionRow: View {
                     .lineLimit(1)
             }
             Spacer()
-            if let e1RM = session.bestE1RM {
-                Text("\(Format.wholeWeight(e1RM)) e1RM")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .monospacedDigit()
-            } else if let reps = session.bestReps {
-                Text("\(reps) reps")
+            if let axis = session.bests.leadingAxis(for: kind), let best = session.bests.value(on: axis) {
+                Text(Format.recordSummary(best, on: axis))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.inkSecondary)
                     .monospacedDigit()
@@ -124,16 +126,5 @@ private struct SessionRow: View {
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
-    }
-
-    private var ratio: Double? {
-        if let sessionBest = session.bestE1RM, let bestE1RM, bestE1RM > 0 {
-            return sessionBest / bestE1RM
-        }
-        // Rep-only movements: the ring scores best reps against the record.
-        if let sessionReps = session.bestReps, let bestReps, bestReps > 0 {
-            return Double(sessionReps) / Double(bestReps)
-        }
-        return nil
     }
 }

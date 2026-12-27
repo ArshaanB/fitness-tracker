@@ -97,6 +97,9 @@ public struct CloudSnapshot: Sendable {
             // These writes re-triggered the outbox; the server already has the
             // rows. Local changes queued before them still need their backup.
             try db.execute(sql: "DELETE FROM outbox WHERE seq > ?", arguments: [lastQueued])
+            // A backup from an older version still has runs filed under
+            // equipment. After the cleanup, so the corrections get backed up.
+            try AppDatabase.sortOutTimedKinds(db)
         }
     }
 

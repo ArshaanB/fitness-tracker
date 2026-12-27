@@ -92,6 +92,17 @@ private func restore(_ cloud: FakeCloud, into db: DatabaseQueue, replacing: Bool
 }
 
 @Suite struct CloudRestoreTests {
+    /// Backed up by a version that filed runs under equipment.
+    @Test func correctsTimedExercisesFromAnOldBackup() async throws {
+        let db = try AppDatabase.inMemory()
+        var cloud = FakeCloud.account()
+        cloud.tables["exercise"]?.append(ExerciseRecord(id: "cloud-run", name: "Running", kind: .bodyweight))
+        try await restore(cloud, into: db)
+        let kinds = try ExerciseStore.all(from: db).reduce(into: [:]) { $0[$1.id] = $1.exerciseKind }
+        #expect(kinds == ["cloud-ex": .barbell, "cloud-run": .cardio])
+        #expect(try contents(of: db)["outbox"]?.map { $0["rowId"] as String } == ["cloud-run"])
+    }
+
     @Test func replacesLocalDataWithTheWholeCloudCopy() async throws {
         let db = try phoneWithData()
         // More than two pages, with a server cap below the requested page size.

@@ -139,9 +139,8 @@ struct BackupRows: View {
             do {
                 let summary = try await model.restoreBackup(from: url)
                 // A backup made mid-workout brings that workout back.
-                session.resumeIfNeeded(baselines: model.bestE1RMByExerciseId,
-                                       repBaselines: model.bestRepsByExerciseId,
-                                       exerciseNames: model.exerciseNames)
+                session.resumeIfNeeded(bests: model.bestsByExerciseId,
+                                       exercises: model.exerciseRecordsById)
                 message = "Restored \(summary.workoutCount) workouts."
             } catch {
                 message = "Restore failed: \(error.localizedDescription)"

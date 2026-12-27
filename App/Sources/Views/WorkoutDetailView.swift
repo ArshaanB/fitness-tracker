@@ -43,8 +43,7 @@ struct WorkoutDetailView: View {
 
                 ForEach(workout.exercises) { exercise in
                     ExerciseCard(exercise: exercise,
-                                 bestE1RM: model.bestE1RMByExerciseId[exercise.exerciseId],
-                                 bestReps: model.bestRepsByExerciseId[exercise.exerciseId])
+                                 bests: model.bestsByExerciseId[exercise.exerciseId] ?? ExerciseBests())
                 }
             }
             .padding(.horizontal, 14)
@@ -112,9 +111,8 @@ struct WorkoutDetailView: View {
     private func repeatWorkout() {
         guard model.isReady else { return }
         session.startRepeating(workout, name: WorkoutNames.random(),
-                               baselines: model.bestE1RMByExerciseId,
-                               repBaselines: model.bestRepsByExerciseId,
-                               exerciseNames: model.exerciseNames)
+                               bests: model.bestsByExerciseId,
+                               exercises: model.exerciseRecordsById)
         session.isPresented = true
     }
 
@@ -131,8 +129,7 @@ struct WorkoutDetailView: View {
 
 private struct ExerciseCard: View {
     let exercise: LoadedExercise
-    let bestE1RM: Double?
-    let bestReps: Int?
+    let bests: ExerciseBests
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -152,25 +149,12 @@ private struct ExerciseCard: View {
                         .foregroundStyle(Theme.ink)
                         .monospacedDigit()
                     Spacer()
-                    IntensityRing(ratio: ratio(for: set), size: 22)
+                    IntensityRing(ratio: bests.ratio(of: set), size: 22)
                 }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardStyle()
-    }
-
-    private func ratio(for set: LoadedSet) -> Double? {
-        if let weight = set.weight, weight > 0,
-           let e1RM = set.e1RM, let bestE1RM, bestE1RM > 0 {
-            return e1RM / bestE1RM
-        }
-        // Bodyweight sets — rep-only movements (Chin Up, Pull Up…) AND
-        // 0-weight sets of weighted exercises: score reps vs the rep record.
-        if (set.weight ?? 0) == 0, let reps = set.reps, let bestReps, bestReps > 0 {
-            return Double(reps) / Double(bestReps)
-        }
-        return nil
     }
 }

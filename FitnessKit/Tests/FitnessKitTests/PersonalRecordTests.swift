@@ -23,41 +23,41 @@ private func prCounts(_ workouts: [LoadedExercise]...) -> [String: Int] {
 
 @Suite struct PersonalRecordTests {
     @Test func bodyweightSetBeatingRepBestIsARepRecord() {
-        #expect(PersonalRecord.set(by: [set(nil, 10), set(nil, 12)], bestE1RM: nil, bestReps: 10)
+        #expect(PersonalRecord.set(by: [set(nil, 10), set(nil, 12)], over: ExerciseBests(reps: 10))
                 == [.reps(12, previous: 10)])
         // An explicit 0 is bodyweight too, even on a normally weighted exercise.
-        #expect(PersonalRecord.set(by: [set(0, 12)], bestE1RM: 200, bestReps: 10)
+        #expect(PersonalRecord.set(by: [set(0, 12)], over: ExerciseBests(e1RM: 200, reps: 10))
                 == [.reps(12, previous: 10)])
     }
 
     @Test func tiesWarmupsAndEmptySetsAreNotRecords() {
         let sets = [set(nil, 10), set(nil, 15, warmup: true), set(nil, nil), set(nil, 0)]
-        #expect(PersonalRecord.set(by: sets, bestE1RM: nil, bestReps: 10).isEmpty)
-        #expect(PersonalRecord.set(by: [set(nil, 0)], bestE1RM: nil, bestReps: nil).isEmpty)
-        #expect(PersonalRecord.set(by: [set(90, 10)], bestE1RM: 120, bestReps: 10).isEmpty)
+        #expect(PersonalRecord.set(by: sets, over: ExerciseBests(reps: 10)).isEmpty)
+        #expect(PersonalRecord.set(by: [set(nil, 0)], over: ExerciseBests()).isEmpty)
+        #expect(PersonalRecord.set(by: [set(90, 10)], over: ExerciseBests(e1RM: 120, reps: 10)).isEmpty)
     }
 
     @Test func weightedSetsCompeteOnE1RMNotReps() {
         // 30 light reps: more reps than ever, but a lower e1RM. Ring isn't rainbow.
-        #expect(PersonalRecord.set(by: [set(45, 30)], bestE1RM: 200, bestReps: 10).isEmpty)
-        #expect(PersonalRecord.set(by: [set(180, 10)], bestE1RM: 200, bestReps: 10)
+        #expect(PersonalRecord.set(by: [set(45, 30)], over: ExerciseBests(e1RM: 200, reps: 10)).isEmpty)
+        #expect(PersonalRecord.set(by: [set(180, 10)], over: ExerciseBests(e1RM: 200, reps: 10))
                 == [.estimatedOneRepMax(240, previous: 200)])
     }
 
     @Test func oneWorkoutCanSetBothKinds() {
-        #expect(PersonalRecord.set(by: [set(30, 10), set(nil, 13)], bestE1RM: 35, bestReps: 12)
+        #expect(PersonalRecord.set(by: [set(30, 10), set(nil, 13)], over: ExerciseBests(e1RM: 35, reps: 12))
                 == [.estimatedOneRepMax(40, previous: 35), .reps(13, previous: 12)])
     }
 
     @Test func zeroRepBestIsNoPreviousRecord() {
-        #expect(PersonalRecord.set(by: [set(nil, 8)], bestE1RM: nil, bestReps: 0)
+        #expect(PersonalRecord.set(by: [set(nil, 8)], over: ExerciseBests(reps: 0))
                 == [.reps(8, previous: nil)])
     }
 
     @Test func firstSessionCountsOnce() {
-        #expect(PersonalRecord.set(by: [set(nil, 8)], bestE1RM: nil, bestReps: nil)
+        #expect(PersonalRecord.set(by: [set(nil, 8)], over: ExerciseBests())
                 == [.reps(8, previous: nil)])
-        #expect(PersonalRecord.set(by: [set(90, 10), set(0, 12)], bestE1RM: nil, bestReps: nil)
+        #expect(PersonalRecord.set(by: [set(90, 10), set(0, 12)], over: ExerciseBests())
                 == [.estimatedOneRepMax(120, previous: nil)])
     }
 }

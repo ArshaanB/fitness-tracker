@@ -27,7 +27,7 @@
 
 ## Signature element: the intensity ring
 
-A 26px donut next to every set that fills and colors by `projected e1RM ÷ best-ever e1RM` (Epley). It is the app's identity — the rest of the UI stays quiet (white cards, one accent) so the rings are the only charged color on screen. The rainbow state is the sole place the palette goes loud.
+A 26px donut next to every set that fills and colors by `projected e1RM ÷ best-ever e1RM` (Epley). It is the app's identity — the rest of the UI stays quiet (white cards, one accent) so the rings are the only charged color on screen. The rainbow state is the sole place the palette goes loud. Cardio rings compare distance with the longest ever (time when no distance was logged), timed exercises compare time.
 
 ## Mockups
 

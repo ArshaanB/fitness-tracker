@@ -111,9 +111,8 @@ struct WorkoutTabView: View {
         guard model.isReady else { return }
         session.start(template: template,
                       name: template?.name ?? WorkoutNames.random(),
-                      baselines: model.bestE1RMByExerciseId,
-                      repBaselines: model.bestRepsByExerciseId,
-                      exerciseNames: model.exerciseNames)
+                      bests: model.bestsByExerciseId,
+                      exercises: model.exerciseRecordsById)
         session.isPresented = true
     }
 

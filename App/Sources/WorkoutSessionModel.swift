@@ -15,10 +15,21 @@ final class WorkoutSessionModel {
         var isWarmup: Bool
         var weight: Double?
         var reps: Int?
+        var seconds: Double?
+        /// Miles.
+        var distance: Double?
+        /// From a Strong import. Not shown here, but saving must keep it.
+        var notes: String?
         var completedAt: Date?
         /// Per-set rest override; nil = the exercise's rest timer.
         var restSeconds: Int?
         var completed: Bool { completedAt != nil }
+
+        var numbers: SetNumbers {
+            get { SetNumbers(weight: weight, reps: reps, seconds: seconds, distance: distance) }
+            set { (weight, reps, seconds, distance)
+                = (newValue.weight, newValue.reps, newValue.seconds, newValue.distance) }
+        }
 
         var e1RM: Double? {
             guard let weight, let reps else { return nil }
@@ -30,12 +41,13 @@ final class WorkoutSessionModel {
         let id: String  // workoutItem id
         let exerciseId: String
         let name: String
+        let kind: ExerciseKind
         var position: Int
         var restSeconds: Int?
         var previous: [LoadedSet]
         var sets: [SessionSet]
-        var baselineE1RM: Double?
-        var baselineReps: Int?
+        /// The records that stood before this workout.
+        var bests: ExerciseBests
 
         var completedCount: Int { sets.filter(\.completed).count }
     }
@@ -57,6 +69,8 @@ final class WorkoutSessionModel {
             switch record {
             case .estimatedOneRepMax: "\(exerciseId)-e1rm"
             case .reps: "\(exerciseId)-reps"
+            case .distance: "\(exerciseId)-distance"
+            case .duration: "\(exerciseId)-duration"
             }
         }
     }
@@ -102,17 +116,10 @@ final class WorkoutSessionModel {
 
     /// One set scored against its exercise's record: e1RM for weighted sets;
     /// reps against the rep record for bodyweight sets (weight empty OR an
-    /// explicit 0 — "just the machine / just me" still deserves a color).
+    /// explicit 0 — "just the machine / just me" still deserves a color);
+    /// distance or time for cardio and timed ones.
     static func setRatio(_ set: SessionSet, in exercise: SessionExercise) -> Double? {
-        if let weight = set.weight, weight > 0 {
-            guard let e1RM = set.e1RM, let baseline = exercise.baselineE1RM,
-                  baseline > 0 else { return nil }
-            return e1RM / baseline
-        }
-        if let reps = set.reps, let baseline = exercise.baselineReps, baseline > 0 {
-            return Double(reps) / Double(baseline)
-        }
-        return nil
+        exercise.bests.ratio(of: set)
     }
 
     /// Overall session intensity for the header ring: a live PROJECTION over
@@ -121,9 +128,11 @@ final class WorkoutSessionModel {
     /// moves up or down as numbers are edited. The ring shows the mean of the
     /// per-set ratios: red < 70% — coasting below your records; yellow 70–90%
     /// — honest working weight; green ≥ 90% — pushing at your limits.
+    /// Cardio stays out: a short warm-up run would drag a hard lifting session
+    /// down to red.
     var sessionIntensity: Double? {
         var ratios: [Double] = []
-        for exercise in exercises {
+        for exercise in exercises where exercise.kind != .cardio {
             for set in exercise.sets where !set.isWarmup {
                 if let ratio = Self.setRatio(set, in: exercise) { ratios.append(ratio) }
             }
@@ -149,7 +158,7 @@ final class WorkoutSessionModel {
     /// drag the number down.
     var completedIntensity: Double? {
         var ratios: [Double] = []
-        for exercise in exercises {
+        for exercise in exercises where exercise.kind != .cardio {
             for set in exercise.sets where !set.isWarmup && set.completed {
                 if let ratio = Self.setRatio(set, in: exercise) { ratios.append(ratio) }
             }
@@ -183,13 +192,12 @@ final class WorkoutSessionModel {
     // MARK: - Lifecycle
 
     func start(template: TemplateSummary?, name: String,
-               baselines: [String: Double], repBaselines: [String: Int],
-               exerciseNames: [String: String]) {
+               bests: [String: ExerciseBests],
+               exercises records: [String: ExerciseRecord]) {
         guard let db else { return }
         do {
             let started = try SessionStore.start(template: template, name: name, into: db)
-            load(started, baselines: baselines, repBaselines: repBaselines,
-                 exerciseNames: exerciseNames)
+            load(started, bests: bests, exercises: records)
         } catch {
             assertionFailure("start failed: \(error)")
         }
@@ -199,16 +207,15 @@ final class WorkoutSessionModel {
     /// lifts. Any in-progress session is replaced (callers confirm first).
     /// A repeat is a new day's work, so it gets a fresh name of its own.
     func startRepeating(_ workout: LoadedWorkout, name: String,
-                        baselines: [String: Double], repBaselines: [String: Int],
-                        exerciseNames: [String: String]) {
+                        bests: [String: ExerciseBests],
+                        exercises records: [String: ExerciseRecord]) {
         guard let db else { return }
         pendingSaves.values.forEach { $0.cancel() }
         pendingSaves = [:]
         clearRest()
         do {
             let started = try SessionStore.start(repeating: workout, name: name, into: db)
-            load(started, baselines: baselines, repBaselines: repBaselines,
-                 exerciseNames: exerciseNames)
+            load(started, bests: bests, exercises: records)
         } catch {
             assertionFailure("start repeating failed: \(error)")
         }
@@ -216,14 +223,13 @@ final class WorkoutSessionModel {
 
     /// Returns true if an unfinished workout was found and loaded.
     @discardableResult
-    func resumeIfNeeded(baselines: [String: Double], repBaselines: [String: Int],
-                        exerciseNames: [String: String]) -> Bool {
+    func resumeIfNeeded(bests: [String: ExerciseBests],
+                        exercises records: [String: ExerciseRecord]) -> Bool {
         guard let db, workoutId == nil else { return isActive }
         do {
             guard let id = try SessionStore.activeWorkoutId(in: db),
                   let started = try SessionStore.resume(workoutId: id, from: db) else { return false }
-            load(started, baselines: baselines, repBaselines: repBaselines,
-                 exerciseNames: exerciseNames)
+            load(started, bests: bests, exercises: records)
             return true
         } catch {
             return false
@@ -231,8 +237,8 @@ final class WorkoutSessionModel {
     }
 
     private func load(_ started: SessionStore.StartedWorkout,
-                      baselines: [String: Double], repBaselines: [String: Int],
-                      exerciseNames: [String: String]) {
+                      bests: [String: ExerciseBests],
+                      exercises records: [String: ExerciseRecord]) {
         workoutId = started.workout.id
         name = started.workout.name
         startedAt = started.workout.startedAt
@@ -240,7 +246,8 @@ final class WorkoutSessionModel {
         exercises = started.exercises.map { exercise in
             SessionExercise(id: exercise.item.id,
                             exerciseId: exercise.item.exerciseId,
-                            name: exerciseNames[exercise.item.exerciseId] ?? "Exercise",
+                            name: records[exercise.item.exerciseId]?.name ?? "Exercise",
+                            kind: records[exercise.item.exerciseId]?.exerciseKind ?? .bodyweight,
                             position: exercise.item.position,
                             restSeconds: exercise.item.restSeconds,
                             // "Previous" is meaningless when editing history
@@ -248,11 +255,12 @@ final class WorkoutSessionModel {
                             previous: isEditor ? [] : exercise.previous,
                             sets: exercise.sets.map {
                                 SessionSet(id: $0.id, position: $0.position, isWarmup: $0.isWarmup,
-                                           weight: $0.weight, reps: $0.reps, completedAt: $0.completedAt,
+                                           weight: $0.weight, reps: $0.reps, seconds: $0.seconds,
+                                           distance: $0.distance, notes: $0.notes,
+                                           completedAt: $0.completedAt,
                                            restSeconds: $0.restSeconds)
                             },
-                            baselineE1RM: baselines[exercise.item.exerciseId],
-                            baselineReps: repBaselines[exercise.item.exerciseId])
+                            bests: bests[exercise.item.exerciseId] ?? ExerciseBests())
         }
         if isEditor {
             // Editing: everything open, ready to change.
@@ -272,13 +280,12 @@ final class WorkoutSessionModel {
     /// Loads a finished workout for editing. Returns false if it no longer exists.
     @discardableResult
     func loadForEditing(workoutId id: String,
-                        baselines: [String: Double], repBaselines: [String: Int],
-                        exerciseNames: [String: String]) -> Bool {
+                        bests: [String: ExerciseBests],
+                        exercises records: [String: ExerciseRecord]) -> Bool {
         guard let db, isEditor else { return false }
         do {
             guard let started = try SessionStore.resume(workoutId: id, from: db) else { return false }
-            load(started, baselines: baselines, repBaselines: repBaselines,
-                 exerciseNames: exerciseNames)
+            load(started, bests: bests, exercises: records)
             return true
         } catch {
             return false
@@ -332,8 +339,8 @@ final class WorkoutSessionModel {
     /// Sets created while editing history are logged sets, not plans: they
     /// carry a completion time so finishing logic and stats treat them as real.
     /// One with no numbers yet isn't logged until some are typed.
-    private func newSetCompletion(weight: Double?, reps: Int?) -> Date? {
-        guard isEditor, weight != nil || reps != nil else { return nil }
+    private func newSetCompletion(_ numbers: SetNumbers) -> Date? {
+        guard isEditor, !numbers.isEmpty else { return nil }
         return finishedAt ?? startedAt
     }
 
@@ -356,8 +363,7 @@ final class WorkoutSessionModel {
         let prs = exercises.filter { seen.insert($0.exerciseId).inserted }.flatMap { exercise in
             let sets = exercises.filter { $0.exerciseId == exercise.exerciseId }
                 .flatMap(\.sets).filter(\.completed)
-            return PersonalRecord.set(by: sets, bestE1RM: exercise.baselineE1RM,
-                                      bestReps: exercise.baselineReps)
+            return PersonalRecord.set(by: sets, over: exercise.bests)
                 .map { FinishPR(exerciseId: exercise.exerciseId, name: exercise.name, record: $0) }
         }
         return (Int(Date().timeIntervalSince(startedAt)), completedVolume, completedSets, prs)
@@ -394,11 +400,12 @@ final class WorkoutSessionModel {
         try? SessionStore.upsertSet(
             WorkoutSetRecord(id: set.id, workoutItemId: itemId, position: set.position,
                              isWarmup: set.isWarmup, weight: set.weight, reps: set.reps,
+                             seconds: set.seconds, distance: set.distance, notes: set.notes,
                              completedAt: set.completedAt, restSeconds: set.restSeconds),
             in: db)
     }
 
-    /// Weight/reps keystrokes persist debounced (writing SQLite per keystroke
+    /// Keystrokes persist debounced (writing SQLite per keystroke
     /// on the main actor is wasteful); everything structural stays immediate.
     private func schedulePersist(setId: String, itemId: String) {
         pendingSaves[setId]?.cancel()
@@ -428,13 +435,16 @@ final class WorkoutSessionModel {
         }
     }
 
-    func updateSet(exerciseId: String, setId: String, weight: Double?, reps: Int?) {
+    func updateSet(exerciseId: String, setId: String, _ change: (inout SetNumbers) -> Void) {
         guard let e = exercises.firstIndex(where: { $0.id == exerciseId }),
               let s = exercises[e].sets.firstIndex(where: { $0.id == setId }) else { return }
-        exercises[e].sets[s].weight = weight
-        exercises[e].sets[s].reps = reps
+        change(&exercises[e].sets[s].numbers)
+        // Typing a time into a run once logged as reps replaces the reps: no
+        // field shows them, but they would still count toward volume.
+        let shown = exercises[e].sets[s].numbers.kept(for: exercises[e].kind)
+        if !shown.isEmpty { exercises[e].sets[s].numbers = shown }
         if isEditor, !exercises[e].sets[s].completed || addedWhileEditing.contains(setId) {
-            exercises[e].sets[s].completedAt = newSetCompletion(weight: weight, reps: reps)
+            exercises[e].sets[s].completedAt = newSetCompletion(exercises[e].sets[s].numbers)
         }
         schedulePersist(setId: setId, itemId: exerciseId)
     }
@@ -455,13 +465,12 @@ final class WorkoutSessionModel {
     func addSet(exerciseId: String, warmup: Bool = false) {
         guard let e = exercises.firstIndex(where: { $0.id == exerciseId }) else { return }
         let last = exercises[e].sets.last
-        let set = SessionSet(id: UUID().uuidString,
+        var set = SessionSet(id: UUID().uuidString,
                              position: (last?.position ?? 0) + 1,
                              isWarmup: warmup,
-                             weight: last?.weight,
-                             reps: last?.reps,
-                             completedAt: newSetCompletion(weight: last?.weight, reps: last?.reps),
                              restSeconds: last?.restSeconds)
+        set.numbers = last?.numbers.kept(for: exercises[e].kind) ?? SetNumbers()
+        set.completedAt = newSetCompletion(set.numbers)
         exercises[e].sets.append(set)
         if isEditor { addedWhileEditing.insert(set.id) }
         persist(set, itemId: exerciseId)
@@ -481,33 +490,35 @@ final class WorkoutSessionModel {
         }
     }
 
-    func addExercise(exerciseId: String, name: String, restSeconds: Int?, baseline: Double?,
-                     repBaseline: Int?, previous: [LoadedSet]) {
+    func addExercise(_ exercise: ExerciseRecord, restSeconds: Int?, bests: ExerciseBests?,
+                     previous: [LoadedSet]) {
         guard let db, let workoutId else { return }
         let position = (exercises.map(\.position).max() ?? 0) + 1
-        let item = WorkoutItemRecord(workoutId: workoutId, exerciseId: exerciseId,
+        let item = WorkoutItemRecord(workoutId: workoutId, exerciseId: exercise.id,
                                      position: position, restSeconds: restSeconds)
         try? SessionStore.insertItem(item, in: db)
-        exercises.append(SessionExercise(id: item.id, exerciseId: exerciseId, name: name,
+        exercises.append(SessionExercise(id: item.id, exerciseId: exercise.id, name: exercise.name,
+                                         kind: exercise.exerciseKind,
                                          position: position,
                                          restSeconds: restSeconds,
                                          previous: isEditor ? [] : previous,
-                                         sets: [], baselineE1RM: baseline,
-                                         baselineReps: repBaseline))
-        // Prefill planned sets from the previous session, exactly like a
-        // template start: position-matched, extras copy the last previous set.
-        let setCount = max(previous.count, 1)
-        let index = exercises.count - 1
-        for position in 1...setCount {
-            let prev = position <= previous.count ? previous[position - 1] : previous.last
-            let set = SessionSet(id: UUID().uuidString, position: position, isWarmup: false,
-                                 weight: prev?.weight, reps: prev?.reps,
-                                 completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
-            exercises[index].sets.append(set)
-            if isEditor { addedWhileEditing.insert(set.id) }
-            persist(set, itemId: item.id)
-        }
+                                         sets: plannedSets(itemId: item.id, kind: exercise.exerciseKind,
+                                                           previous: previous),
+                                         bests: bests ?? ExerciseBests()))
         expandedExerciseIds.insert(item.id)
+    }
+
+    /// Planned sets prefilled from the previous session, exactly like a
+    /// template start, and saved. At least one.
+    private func plannedSets(itemId: String, kind: ExerciseKind, previous: [LoadedSet]) -> [SessionSet] {
+        (1...max(previous.count, 1)).map { position in
+            var set = SessionSet(id: UUID().uuidString, position: position, isWarmup: false)
+            if position <= previous.count { set.numbers = previous[position - 1].numbers.kept(for: kind) }
+            set.completedAt = newSetCompletion(set.numbers)
+            if isEditor { addedWhileEditing.insert(set.id) }
+            persist(set, itemId: itemId)
+            return set
+        }
     }
 
     // MARK: - Rest timer settings
@@ -529,32 +540,24 @@ final class WorkoutSessionModel {
     /// Swaps an exercise for another in place: same slot in the workout, new
     /// exercise with planned sets prefilled from ITS previous session. Any
     /// sets logged under the old exercise are removed (callers confirm).
-    func replaceExercise(itemId: String, exerciseId: String, name: String, restSeconds: Int?,
-                         baseline: Double?, repBaseline: Int?, previous: [LoadedSet]) {
+    func replaceExercise(itemId: String, with exercise: ExerciseRecord, restSeconds: Int?,
+                         bests: ExerciseBests?, previous: [LoadedSet]) {
         guard let db, let index = exercises.firstIndex(where: { $0.id == itemId }) else { return }
         for set in exercises[index].sets {
             pendingSaves[set.id]?.cancel()
             pendingSaves[set.id] = nil
             try? SessionStore.deleteSet(id: set.id, in: db)
         }
-        try? SessionStore.updateItemExercise(id: itemId, exerciseId: exerciseId,
+        try? SessionStore.updateItemExercise(id: itemId, exerciseId: exercise.id,
                                              restSeconds: restSeconds, in: db)
-        var sets: [SessionSet] = []
-        for position in 1...max(previous.count, 1) {
-            let prev = position <= previous.count ? previous[position - 1] : previous.last
-            let set = SessionSet(id: UUID().uuidString, position: position, isWarmup: false,
-                                 weight: prev?.weight, reps: prev?.reps,
-                                 completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
-            sets.append(set)
-            if isEditor { addedWhileEditing.insert(set.id) }
-            persist(set, itemId: itemId)
-        }
-        exercises[index] = SessionExercise(id: itemId, exerciseId: exerciseId, name: name,
+        exercises[index] = SessionExercise(id: itemId, exerciseId: exercise.id, name: exercise.name,
+                                           kind: exercise.exerciseKind,
                                            position: exercises[index].position,
                                            restSeconds: restSeconds,
                                            previous: isEditor ? [] : previous,
-                                           sets: sets, baselineE1RM: baseline,
-                                           baselineReps: repBaseline)
+                                           sets: plannedSets(itemId: itemId, kind: exercise.exerciseKind,
+                                                             previous: previous),
+                                           bests: bests ?? ExerciseBests())
         expandedExerciseIds.insert(itemId)
     }
 
@@ -631,7 +634,9 @@ final class WorkoutSessionModel {
         for exercise in ordered {
             guard let next = exercise.sets.first(where: { !$0.completed }) else { continue }
             var text = next.isWarmup ? "\(exercise.name) warm-up" : "\(exercise.name) set \(next.position)"
-            if let weight = next.weight, weight > 0, let reps = next.reps {
+            if next.numbers.isTimed {
+                text += " · \(Format.numbers(next.numbers))"
+            } else if let weight = next.weight, weight > 0, let reps = next.reps {
                 text += " · \(Format.weight(weight)) \(Format.unitLabel) × \(reps)"
             } else if let reps = next.reps {
                 text += " · \(reps) reps"

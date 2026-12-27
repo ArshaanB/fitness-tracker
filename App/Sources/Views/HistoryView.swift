@@ -119,9 +119,8 @@ struct HistoryView: View {
     private func startRepeat(_ workout: LoadedWorkout) {
         guard model.isReady else { return }
         session.startRepeating(workout, name: WorkoutNames.random(),
-                               baselines: model.bestE1RMByExerciseId,
-                               repBaselines: model.bestRepsByExerciseId,
-                               exerciseNames: model.exerciseNames)
+                               bests: model.bestsByExerciseId,
+                               exercises: model.exerciseRecordsById)
         session.isPresented = true
     }
 }
@@ -228,10 +227,7 @@ private struct WorkoutCard: View {
     }
 
     private func bestSetText(_ exercise: LoadedExercise) -> String? {
-        let best = exercise.sets.max {
-            ($0.e1RM ?? $0.weight ?? 0) < ($1.e1RM ?? $1.weight ?? 0)
-        }
-        return best.map { Format.set($0).replacingOccurrences(of: "×", with: " × ") }
+        exercise.bestSet.map { Format.set($0).replacingOccurrences(of: "×", with: " × ") }
     }
 }
 
