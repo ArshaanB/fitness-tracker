@@ -63,6 +63,18 @@ enum WeightUnit: String {
     func toStorage(_ displayValue: Double) -> Double {
         self == .kg ? displayValue / 0.45359237 : displayValue
     }
+
+    // Distances follow the weight unit: miles with lbs, kilometers with kg.
+    // Storage is always miles.
+    var distanceLabel: String { self == .kg ? "km" : "mi" }
+
+    func displayDistance(_ storedMiles: Double) -> Double {
+        self == .kg ? storedMiles * 1.609344 : storedMiles
+    }
+
+    func toStoredDistance(_ displayValue: Double) -> Double {
+        self == .kg ? displayValue / 1.609344 : displayValue
+    }
 }
 
 @MainActor
@@ -93,10 +105,45 @@ enum Format {
         String(Int(unit.display(storedLbs).rounded()))
     }
 
-    static func set(_ set: LoadedSet) -> String {
+    static func set(_ set: LoadedSet) -> String { numbers(set.numbers) }
+
+    static func numbers(_ set: SetNumbers) -> String {
+        if set.isTimed { return timedParts(set).joined(separator: " in ") }
         if let w = set.weight, let r = set.reps { return "\(weight(w))×\(r)" }
         if let r = set.reps { return "BW×\(r)" }
-        if let s = set.seconds { return "\(Int(s))s" }
         return ""
+    }
+
+    /// "2.3 mi" and "30:00", whichever there are.
+    static func timedParts(_ set: SetNumbers) -> [String] {
+        var parts: [String] = []
+        if let miles = set.distance, miles > 0 { parts.append("\(distance(miles)) \(distanceLabel)") }
+        if let seconds = set.seconds, seconds > 0 { parts.append(duration(Int(seconds))) }
+        return parts
+    }
+
+    static var distanceLabel: String { unit.distanceLabel }
+
+    /// Converted display number, trimmed: "3", "2.35".
+    static func distance(_ storedMiles: Double) -> String {
+        let value = (unit.displayDistance(storedMiles) * 100).rounded() / 100
+        return value.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(value)) : String(value)
+    }
+
+    /// A record's number and its unit, apart so they can be styled apart.
+    static func record(_ value: Double, on axis: RecordAxis) -> (value: String, unit: String) {
+        switch axis {
+        case .e1RM: (wholeWeight(value), unitLabel)
+        case .reps: (String(Int(value)), "reps")
+        case .seconds: (duration(Int(value)), "")
+        case .distance: (distance(value), distanceLabel)
+        }
+    }
+
+    /// The same as one string for list rows: "235 e1RM", "12 reps", "1:15", "2.4 mi".
+    static func recordSummary(_ value: Double, on axis: RecordAxis) -> String {
+        if case .e1RM = axis { return "\(wholeWeight(value)) e1RM" }
+        let parts = record(value, on: axis)
+        return parts.unit.isEmpty ? parts.value : "\(parts.value) \(parts.unit)"
     }
 }

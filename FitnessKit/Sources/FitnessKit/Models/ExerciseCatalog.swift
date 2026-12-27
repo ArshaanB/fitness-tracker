@@ -19,10 +19,12 @@ public enum ExerciseCatalog {
     }
 
     /// Equipment for the names that don't carry it in parentheses the way
-    /// ExerciseKind.infer expects. Follows the category Strong files them under.
+    /// ExerciseKind.infer expects, and every exercise logged by time.
     private static let kindOverrides: [String: ExerciseKind] = [
+        "Aerobics": .duration,
         "Around the World": .dumbbell,
         "Ball Slams": .machine,
+        "Battle Ropes": .duration,
         "Cable Crossover": .machine,
         "Cable Crunch": .machine,
         "Cable Kickback": .machine,
@@ -31,22 +33,40 @@ public enum ExerciseCatalog {
         "Calf Press on Leg Press": .machine,
         "Calf Press on Seated Leg Press": .machine,
         "Chest Fly": .machine,
-        "Elliptical Machine": .machine,
+        "Climbing": .duration,
+        "Cycling": .cardio,
+        "Cycling (Indoor)": .cardio,
+        "Elliptical Machine": .cardio,
         "Front Raise (Plate)": .machine,
         "Goblet Squat (Kettlebell)": .machine,
         "Hack Squat": .barbell,
+        "Hiking": .cardio,
+        "Jump Rope": .duration,
         "Kettlebell Swing": .machine,
         "Kettlebell Turkish Get Up": .machine,
         "Lat Pulldown (Single Arm)": .machine,
         "Leg Press": .machine,
+        "Plank": .duration,
         "Power Clean": .barbell,
         "Push Press": .barbell,
+        "Reverse Plank": .duration,
+        "Rowing (Machine)": .cardio,
+        "Running": .cardio,
+        "Running (Treadmill)": .cardio,
+        "Side Plank": .duration,
+        "Skating": .cardio,
+        "Skiing": .cardio,
+        "Snowboarding": .cardio,
+        "Stretching": .duration,
+        "Swimming": .cardio,
         "T Bar Row": .machine,
         "Thruster (Kettlebell)": .machine,
         "Trap Bar Deadlift": .barbell,
         "Triceps Extension": .barbell,
         "Triceps Pushdown (Cable - Straight Bar)": .machine,
+        "Walking": .cardio,
         "Wrist Roller": .machine,
+        "Yoga": .duration,
     ]
 
     private static let names: [String] = [

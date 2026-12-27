@@ -11,6 +11,8 @@ struct ExerciseChartCard: View {
         case e1rm = "Est. 1RM"
         case volume = "Volume"
         case reps = "Best reps"
+        case distance = "Distance"
+        case time = "Time"
         var id: String { rawValue }
     }
 
@@ -46,7 +48,13 @@ struct ExerciseChartCard: View {
     private var availableMetrics: [Metric] {
         // "Heaviest" was cut: it tracks est. 1RM almost exactly and already
         // lives as a record tile.
-        exercise.isRepOnly ? [.reps] : [.e1rm, .volume]
+        switch exercise.leadingAxis {
+        case .e1RM: [.e1rm, .volume]
+        case .distance where (exercise.bests.seconds ?? 0) > 0: [.distance, .time]
+        case .distance: [.distance]
+        case .seconds: [.time]
+        case .reps, nil: [.reps]
+        }
     }
 
     private var chartPoints: [ChartPoint] {
@@ -54,9 +62,11 @@ struct ExerciseChartCard: View {
             // Weight-based values convert to the display unit here, so the
             // axis, line, and tooltips all speak the user's unit.
             let value: Double? = switch metric {
-            case .e1rm: session.bestE1RM.map { Format.unit.display($0) }
+            case .e1rm: session.bests.e1RM.map { Format.unit.display($0) }
             case .volume: session.volume > 0 ? Format.unit.display(session.volume) : nil
-            case .reps: session.bestReps.map(Double.init)
+            case .reps: session.bests.reps.map(Double.init)
+            case .distance: session.bests.distance.map { Format.unit.displayDistance($0) }
+            case .time: session.bests.seconds
             }
             return value.map { ChartPoint(id: session.id, date: session.date, value: $0) }
         }
@@ -86,6 +96,8 @@ struct ExerciseChartCard: View {
         case .volume: value >= 10_000 ? String(format: "%.1fk \(Format.unitLabel)", value / 1000)
                                       : "\(Int(value)) \(Format.unitLabel)"
         case .reps: "\(Int(value)) reps"
+        case .distance: "\((value * 100).rounded() / 100) \(Format.distanceLabel)"
+        case .time: Format.duration(Int(value))
         }
     }
 
@@ -108,8 +120,27 @@ struct ExerciseChartCard: View {
     private func yDomain(of visiblePoints: [ChartPoint]) -> ClosedRange<Double> {
         let values = visiblePoints.map(\.value)
         guard let min = values.min(), let max = values.max() else { return 0...1 }
-        let pad = Swift.max((max - min) * 0.15, 5)
-        return (min - pad)...(max + pad)
+        let pad = Swift.max((max - min) * 0.15, metric == .distance ? 0.5 : 5)
+        // Nobody runs a negative distance: don't let the axis show one.
+        let floor = metric == .distance || metric == .time ? Swift.max(min - pad, 0) : min - pad
+        return floor...(max + pad)
+    }
+
+    private var singleMetricTitle: String {
+        switch availableMetrics.first {
+        case .distance: "Longest distance per session"
+        case .time: "Longest time per session"
+        default: "Best reps per session"
+        }
+    }
+
+    /// Times get round steps (30 seconds, 5 minutes) instead of round numbers
+    /// of seconds.
+    private func yAxisValues(in domain: ClosedRange<Double>) -> AxisMarkValues {
+        guard metric == .time else { return .automatic(desiredCount: 3) }
+        let span = domain.upperBound - domain.lowerBound
+        let steps: [Double] = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600]
+        return .stride(by: steps.first { span / $0 <= 4 } ?? 7200)
     }
 
     var body: some View {
@@ -131,7 +162,7 @@ struct ExerciseChartCard: View {
                 }
                 .pickerStyle(.segmented)
             } else {
-                Text("Best reps per session")
+                Text(singleMetricTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.ink)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,7 +180,7 @@ struct ExerciseChartCard: View {
             crosshair = nil
         }
         .onAppear {
-            if exercise.isRepOnly { metric = .reps }
+            metric = availableMetrics[0]
             // Open focused on the trailing month, anchored to the LAST SESSION
             // (the domain's padded end can sit months past it on long
             // histories); pinch out for more, double-tap for everything.
@@ -219,9 +250,14 @@ struct ExerciseChartCard: View {
                 }
             }
             .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) {
+                AxisMarks(values: yAxisValues(in: yDomain)) { mark in
                     AxisGridLine().foregroundStyle(Theme.hairline)
-                    AxisValueLabel().font(.caption2).foregroundStyle(Theme.inkTertiary)
+                    if metric == .time, let seconds = mark.as(Double.self) {
+                        AxisValueLabel(Format.duration(Int(seconds)))
+                            .font(.caption2).foregroundStyle(Theme.inkTertiary)
+                    } else {
+                        AxisValueLabel().font(.caption2).foregroundStyle(Theme.inkTertiary)
+                    }
                 }
             }
             .chartOverlay { proxy in

@@ -26,7 +26,6 @@ The signature differentiator from day one: **the intensity ring** — instant, g
 - Built-in exercise media/instructional content.
 - Body measurements beyond body weight.
 - Supersets/circuits (cut from v1 during design review 2026-08-08; data model keeps room for them).
-- Cardio and timed/duration exercises (strength logging only: weighted, bodyweight, and machine/cable exercises).
 
 ## 4. Target user
 
@@ -50,7 +49,7 @@ The live in-gym experience. Everything else in the app exists to serve this scre
   - **Green** — approaching your PR.
   - **Rainbow** — PR-breaking territory.
 - The ring's baseline is **best-ever estimated 1RM** for the exercise, so 5×225 can score higher than 1×245. A set whose estimated 1RM exceeds the historical best earns the rainbow state.
-- Supported exercise types: barbell/dumbbell (weight × reps), machine/cable (weight × reps), and bodyweight (reps, with optional added weight).
+- Supported exercise types: barbell/dumbbell (weight × reps), machine/cable (weight × reps), bodyweight (reps, with optional added weight), cardio (distance and time), and timed (time only, like a plank). Cardio sets get their own ring and records but stay out of the session's overall ring.
 - Units: lbs only in v1.
 
 **Rest timer**

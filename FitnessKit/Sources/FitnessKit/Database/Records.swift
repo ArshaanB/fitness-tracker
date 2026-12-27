@@ -12,6 +12,8 @@ public struct ExerciseRecord: Codable, Sendable, FetchableRecord, PersistableRec
         self.name = name
         self.kind = kind.rawValue
     }
+
+    public var exerciseKind: ExerciseKind { ExerciseKind(rawValue: kind) ?? .bodyweight }
 }
 
 public struct WorkoutRecord: Codable, Sendable, FetchableRecord, PersistableRecord {
@@ -84,6 +86,13 @@ public struct WorkoutSetRecord: Codable, Sendable, FetchableRecord, PersistableR
         self.notes = notes
         self.completedAt = completedAt
         self.restSeconds = restSeconds
+    }
+
+    /// A planned set, not completed yet.
+    init(workoutItemId: String, position: Int, isWarmup: Bool = false, numbers: SetNumbers) {
+        self.init(workoutItemId: workoutItemId, position: position, isWarmup: isWarmup,
+                  weight: numbers.weight, reps: numbers.reps,
+                  seconds: numbers.seconds, distance: numbers.distance)
     }
 }
 

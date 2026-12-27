@@ -37,9 +37,8 @@ struct FitnessTrackerApp: App {
                     await model.bootstrap()
                     if let db = model.db {
                         session.configure(db: db)
-                        session.resumeIfNeeded(baselines: model.bestE1RMByExerciseId,
-                                               repBaselines: model.bestRepsByExerciseId,
-                                               exerciseNames: model.exerciseNames)
+                        session.resumeIfNeeded(bests: model.bestsByExerciseId,
+                                               exercises: model.exerciseRecordsById)
                         await sync.configure(db: db)
                         sync.pushSoon()
                     }

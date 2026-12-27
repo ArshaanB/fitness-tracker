@@ -29,14 +29,13 @@ final class AppModel {
     private(set) var monthSections: [MonthSection] = []
     private(set) var prCounts: [String: Int] = [:]
     private(set) var exercises: [ExerciseHistory] = []  // sorted by last done, most recent first
-    private(set) var bestE1RMByExerciseId: [String: Double] = [:]
-    private(set) var bestRepsByExerciseId: [String: Int] = [:]
+    private(set) var bestsByExerciseId: [String: ExerciseBests] = [:]
     /// Every exercise in the database, logged or not.
     private(set) var exerciseRecords: [ExerciseRecord] = []
     /// Bumped by every exercise added outside a reload.
     @ObservationIgnored private var exerciseWrites = 0
-    var exerciseNames: [String: String] {
-        Dictionary(uniqueKeysWithValues: exerciseRecords.map { ($0.id, $0.name) })
+    var exerciseRecordsById: [String: ExerciseRecord] {
+        Dictionary(uniqueKeysWithValues: exerciseRecords.map { ($0.id, $0) })
     }
     private(set) var lastRestByExerciseId: [String: Int] = [:]
     private(set) var templates: [TemplateSummary] = []
@@ -82,8 +81,7 @@ final class AppModel {
         monthSections = result.sections
         prCounts = result.prCounts
         exercises = result.exercises
-        bestE1RMByExerciseId = result.bestE1RM
-        bestRepsByExerciseId = result.bestReps
+        bestsByExerciseId = result.bests
         // An exercise added while this load ran isn't in its result.
         exerciseRecords = exerciseWrites == writesBefore
             ? result.exerciseRecords : try ExerciseStore.all(from: db)
@@ -219,8 +217,7 @@ final class AppModel {
         let sections: [MonthSection]
         let prCounts: [String: Int]
         let exercises: [ExerciseHistory]
-        let bestE1RM: [String: Double]
-        let bestReps: [String: Int]
+        let bests: [String: ExerciseBests]
         let exerciseRecords: [ExerciseRecord]
         let lastRest: [String: Int]
         let templates: [TemplateSummary]
@@ -236,15 +233,7 @@ final class AppModel {
         let prCounts = Stats.prCounts(workoutsAscending: workouts)
         let histories = Stats.exerciseHistories(workoutsAscending: workouts)
             .sorted { ($0.lastDone ?? .distantPast) > ($1.lastDone ?? .distantPast) }
-        let bestE1RM = Dictionary(uniqueKeysWithValues: histories.compactMap { history in
-            history.bestE1RM.map { (history.id, $0) }
-        })
-        // Rep records for EVERY exercise, not just rep-only ones: a 0-weight
-        // (bodyweight) set of a normally-weighted exercise has e1RM 0, so its
-        // ring scores reps against this record instead of showing nothing.
-        let bestReps = Dictionary(uniqueKeysWithValues: histories.compactMap { history in
-            history.bestReps.map { (history.id, $0) }
-        })
+        let bests = Dictionary(uniqueKeysWithValues: histories.map { ($0.id, $0.bests) })
 
         var lastRest: [String: Int] = [:]
         for workout in workouts {
@@ -290,7 +279,7 @@ final class AppModel {
 
         let settings = try SettingsStore.load(from: db)
         return Loaded(sections: sections, prCounts: prCounts,
-                      exercises: histories, bestE1RM: bestE1RM, bestReps: bestReps,
+                      exercises: histories, bests: bests,
                       exerciseRecords: try ExerciseStore.all(from: db), lastRest: lastRest,
                       templates: try TemplateStore.loadAll(from: db),
                       workoutsAscending: workouts,

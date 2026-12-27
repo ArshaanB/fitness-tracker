@@ -6,11 +6,9 @@ public struct ExerciseHistory: Identifiable, Sendable {
         public let id: String  // workout id
         public let date: Date
         public let sets: [LoadedSet]
-        public let bestE1RM: Double?
+        public let bests: ExerciseBests
         public let volume: Double
         public let heaviest: Double?
-        /// Best working-set rep count — the record axis for bodyweight movements.
-        public let bestReps: Int?
     }
 
     public let id: String  // exercise id
@@ -18,15 +16,12 @@ public struct ExerciseHistory: Identifiable, Sendable {
     public let kind: ExerciseKind
     public let sessions: [Session]  // ascending by date
 
-    public let bestE1RM: Double?
+    public let bests: ExerciseBests
     public let heaviestWeight: Double?
-    /// The set behind bestE1RM.
+    /// The set behind the best estimated 1RM.
     public let bestSet: (weight: Double, reps: Int)?
-    public let bestReps: Int?
 
-    /// True when this exercise has no weighted history (pull-ups, push-ups…):
-    /// records and rings run on reps instead of estimated 1RM.
-    public var isRepOnly: Bool { bestE1RM == nil }
+    public var leadingAxis: RecordAxis? { bests.leadingAxis(for: kind) }
 
     public var lastDone: Date? { sessions.last?.date }
     public var sessionCount: Int { sessions.count }
@@ -35,23 +30,15 @@ public struct ExerciseHistory: Identifiable, Sendable {
 public enum Stats {
     /// Number of PRs (see `PersonalRecord`) each workout set, keyed by workout id.
     public static func prCounts(workoutsAscending workouts: [LoadedWorkout]) -> [String: Int] {
-        var bestE1RM: [String: Double] = [:]
-        var bestReps: [String: Int] = [:]
+        var bests: [String: ExerciseBests] = [:]
         var counts: [String: Int] = [:]
         for workout in workouts {
             // An exercise can appear twice in one workout; score it once.
             for (id, items) in Dictionary(grouping: workout.exercises, by: \.exerciseId) {
-                let sets = items.flatMap(\.sets).filter { !$0.isWarmup }
-                let records = PersonalRecord.set(by: sets, bestE1RM: bestE1RM[id],
-                                                 bestReps: bestReps[id])
+                let sets = items.flatMap(\.sets)
+                let records = PersonalRecord.set(by: sets, over: bests[id] ?? ExerciseBests())
                 if !records.isEmpty { counts[workout.id, default: 0] += records.count }
-
-                if let e1RM = sets.compactMap(\.e1RM).max() {
-                    bestE1RM[id] = max(bestE1RM[id] ?? 0, e1RM)
-                }
-                if let reps = sets.compactMap(\.reps).max() {
-                    bestReps[id] = max(bestReps[id] ?? 0, reps)
-                }
+                bests[id, default: ExerciseBests()].merge(ExerciseBests(of: sets))
             }
         }
         return counts
@@ -78,10 +65,9 @@ public enum Stats {
                     ExerciseHistory.Session(id: workout.id,
                                             date: workout.startedAt,
                                             sets: exercise.sets,
-                                            bestE1RM: exercise.bestE1RM,
+                                            bests: exercise.bests,
                                             volume: volume,
-                                            heaviest: workingSets.compactMap(\.weight).max(),
-                                            bestReps: workingSets.compactMap(\.reps).max()))
+                                            heaviest: workingSets.compactMap(\.weight).max()))
             }
         }
 
@@ -100,10 +86,9 @@ public enum Stats {
                 name: builder.name,
                 kind: builder.kind,
                 sessions: builder.sessions,
-                bestE1RM: allSets.compactMap(\.e1RM).max(),
+                bests: ExerciseBests(of: allSets),
                 heaviestWeight: allSets.compactMap(\.weight).max(),
-                bestSet: bestSet.map { ($0.0, $0.1) },
-                bestReps: allSets.compactMap(\.reps).max())
+                bestSet: bestSet.map { ($0.0, $0.1) })
         }
     }
 }

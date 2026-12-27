@@ -120,11 +120,9 @@ struct ActiveWorkoutView: View {
         .sheet(isPresented: $showPicker) {
             ExercisePickerView { picked in
                 for exercise in picked {
-                    session.addExercise(exerciseId: exercise.id,
-                                        name: exercise.name,
+                    session.addExercise(exercise,
                                         restSeconds: model.lastRestByExerciseId[exercise.id],
-                                        baseline: model.bestE1RMByExerciseId[exercise.id],
-                                        repBaseline: model.bestRepsByExerciseId[exercise.id],
+                                        bests: model.bestsByExerciseId[exercise.id],
                                         previous: model.previousWorkingSets(exerciseId: exercise.id))
                 }
             }
@@ -447,11 +445,9 @@ private struct ExerciseSessionCard: View {
                     guard let new = picked.first else { return }
                     withAnimation(.spring(duration: 0.3)) {
                         session.replaceExercise(itemId: exercise.id,
-                                                exerciseId: new.id,
-                                                name: new.name,
+                                                with: new,
                                                 restSeconds: model.lastRestByExerciseId[new.id],
-                                                baseline: model.bestE1RMByExerciseId[new.id],
-                                                repBaseline: model.bestRepsByExerciseId[new.id],
+                                                bests: model.bestsByExerciseId[new.id],
                                                 previous: model.previousWorkingSets(exerciseId: new.id))
                     }
                 }
@@ -459,7 +455,7 @@ private struct ExerciseSessionCard: View {
 
             if expanded {
                 VStack(spacing: 4) {
-                    SetColumnHeaders()
+                    SetColumnHeaders(kind: exercise.kind)
                     ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { index, set in
                         SetRow(exercise: exercise, set: set,
                                previous: index < exercise.previous.count ? exercise.previous[index] : nil)
@@ -520,13 +516,22 @@ private struct ExerciseSessionCard: View {
 
 private struct SetColumnHeaders: View {
     @Environment(WorkoutSessionModel.self) private var session
+    let kind: ExerciseKind
 
     var body: some View {
         HStack(spacing: 6) {
             Text("SET").frame(width: 30)
             Text(session.isEditor ? "" : "PREVIOUS").frame(maxWidth: .infinity, alignment: .leading)
-            Text(Format.unitLabel.uppercased()).frame(width: 74)
-            Text("REPS").frame(width: 56)
+            switch kind {
+            case .cardio:
+                Text(Format.distanceLabel.uppercased()).frame(width: 56)
+                Text("TIME").frame(width: 74)
+            case .duration:
+                Text("TIME").frame(width: 136)
+            case .barbell, .dumbbell, .machine, .bodyweight:
+                Text(Format.unitLabel.uppercased()).frame(width: 74)
+                Text("REPS").frame(width: 56)
+            }
             Color.clear.frame(width: 28)
             if !session.isEditor {
                 Color.clear.frame(width: 44)
@@ -551,6 +556,9 @@ private struct SetRow: View {
     // editing; the model receives parsed values.
     @State private var weightText = ""
     @State private var repsText = ""
+    @State private var distanceText = ""
+    @State private var timeText = ""
+    @FocusState private var timeFocused: Bool
     /// Swipe actions: how far the row is dragged left; -trayWidth is "open".
     @State private var swipeOffset: CGFloat = 0
     @State private var showSetRest = false
@@ -713,45 +721,11 @@ private struct SetRow: View {
                 .font(.subheadline)
                 .foregroundStyle(Theme.inkTertiary)
                 .monospacedDigit()
-                .lineLimit(1)
+                .lineLimit(exercise.kind == .cardio ? 2 : 1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            TextField("", text: $weightText)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.center)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .padding(.vertical, 7)
-                .background(set.completed && !session.isEditor ? .clear
-                                : Color(red: 234 / 255, green: 239 / 255, blue: 247 / 255),
-                            in: RoundedRectangle(cornerRadius: 9))
-                .frame(width: 74)
-                .accessibilityLabel("Weight in \(Format.unitLabel)")
-                .onChange(of: weightText) { _, text in
-                    // Format.weight rounds display to 0.1, so parsing it back
-                    // shifts the stored value slightly; skip when the text is
-                    // just the stored weight re-formatted (the onAppear seed).
-                    if text == (set.weight.map { Format.weight($0) } ?? "") { return }
-                    session.updateSet(exerciseId: exercise.id, setId: set.id,
-                                      weight: Self.parseWeight(text).map { Format.unit.toStorage($0) },
-                                      reps: set.reps)
-                }
-
-            TextField("", text: $repsText)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.center)
-                .font(.body.weight(.semibold))
-                .monospacedDigit()
-                .padding(.vertical, 7)
-                .background(set.completed && !session.isEditor ? .clear
-                                : Color(red: 234 / 255, green: 239 / 255, blue: 247 / 255),
-                            in: RoundedRectangle(cornerRadius: 9))
-                .frame(width: 56)
-                .accessibilityLabel("Repetitions")
-                .onChange(of: repsText) { _, text in
-                    session.updateSet(exerciseId: exercise.id, setId: set.id,
-                                      weight: set.weight, reps: Int(text))
-                }
+            entryFields
 
             IntensityRing(ratio: ratio, size: 24, isRecord: (ratio ?? 0) > 1)
                 .frame(width: 28)
@@ -783,17 +757,97 @@ private struct SetRow: View {
         .onAppear {
             weightText = set.weight.map { Format.weight($0) } ?? ""
             repsText = set.reps.map(String.init) ?? ""
+            distanceText = set.distance.map { Format.distance($0) } ?? ""
+            timeText = set.seconds.map { Format.duration(Int($0)) } ?? ""
         }
     }
 
+    /// Weight and reps, or time, or distance and time. Every version takes up
+    /// the same width, so rows line up between cards.
+    @ViewBuilder private var entryFields: some View {
+        switch exercise.kind {
+        case .cardio:
+            distanceField
+            timeField(width: 74)
+        case .duration:
+            timeField(width: 136)
+        case .barbell, .dumbbell, .machine, .bodyweight:
+            entryField($weightText, width: 74, keyboard: .decimalPad, label: "Weight in \(Format.unitLabel)")
+                .onChange(of: weightText) { _, text in
+                    // Format.weight rounds display to 0.1, so parsing it back
+                    // shifts the stored value slightly; skip when the text is
+                    // just the stored weight re-formatted (the onAppear seed).
+                    if text == (set.weight.map { Format.weight($0) } ?? "") { return }
+                    session.updateSet(exerciseId: exercise.id, setId: set.id) {
+                        $0.weight = Self.parseDecimal(text).map { Format.unit.toStorage($0) }
+                    }
+                }
+            entryField($repsText, width: 56, keyboard: .numberPad, label: "Repetitions")
+                .onChange(of: repsText) { _, text in
+                    session.updateSet(exerciseId: exercise.id, setId: set.id) { $0.reps = Int(text) }
+                }
+        }
+    }
+
+    private var distanceField: some View {
+        entryField($distanceText, width: 56, keyboard: .decimalPad,
+                   label: "Distance in \(Format.distanceLabel == "km" ? "kilometers" : "miles")")
+            .onChange(of: distanceText) { _, text in
+                // Same rounding guard as weight.
+                if text == (set.distance.map { Format.distance($0) } ?? "") { return }
+                session.updateSet(exerciseId: exercise.id, setId: set.id) {
+                    $0.distance = Self.parseDecimal(text).map { Format.unit.toStoredDistance($0) }
+                }
+            }
+    }
+
+    private func timeField(width: CGFloat) -> some View {
+        entryField($timeText, width: width, keyboard: .numberPad, label: "Time")
+            .focused($timeFocused)
+            .onChange(of: timeText) { _, text in
+                let formatted = DurationEntry.format(text)
+                // Changing the text runs this again with the formatted version.
+                if text != formatted { timeText = formatted; return }
+                if text == (set.seconds.map { Format.duration(Int($0)) } ?? "") { return }
+                session.updateSet(exerciseId: exercise.id, setId: set.id) {
+                    $0.seconds = DurationEntry.seconds(from: text)
+                }
+            }
+            .onChange(of: timeFocused) { _, focused in
+                // 0:90 becomes 1:30 once typing is over.
+                if !focused { timeText = set.seconds.map { Format.duration(Int($0)) } ?? "" }
+            }
+    }
+
+    private func entryField(_ text: Binding<String>, width: CGFloat, keyboard: UIKeyboardType,
+                            label: String) -> some View {
+        TextField("", text: text)
+            .keyboardType(keyboard)
+            .multilineTextAlignment(.center)
+            .font(.body.weight(.semibold))
+            .monospacedDigit()
+            .minimumScaleFactor(0.7)
+            .padding(.vertical, 7)
+            .background(set.completed && !session.isEditor ? .clear
+                            : Color(red: 234 / 255, green: 239 / 255, blue: 247 / 255),
+                        in: RoundedRectangle(cornerRadius: 9))
+            .frame(width: width)
+            .accessibilityLabel(label)
+    }
+
     /// Accepts both "." and "," as decimal separators.
-    static func parseWeight(_ text: String) -> Double? {
+    static func parseDecimal(_ text: String) -> Double? {
         Double(text.replacingOccurrences(of: ",", with: "."))
     }
 
     private var previousText: String {
-        guard let previous else { return "" }
-        return Format.set(previous).replacingOccurrences(of: "×", with: " × ")
+        // A run or plank from before there were time fields keeps its weight and
+        // reps. Editing it shows them here, since no field does.
+        let loggedAsReps = session.isEditor && exercise.kind.isTimed && !set.numbers.isTimed
+        guard let numbers = loggedAsReps ? set.numbers : previous?.numbers else { return "" }
+        // Distance over time: side by side they don't fit.
+        if numbers.isTimed { return Format.timedParts(numbers).joined(separator: "\n") }
+        return Format.numbers(numbers).replacingOccurrences(of: "×", with: " × ")
     }
 
     private var ratio: Double? {
@@ -1181,6 +1235,10 @@ private struct FinishSheet: View {
             "est. 1RM \(Format.wholeWeight(e1RM)) \(Format.unitLabel)"
         case .reps(let reps, _):
             "most reps \(reps)"
+        case .distance(let miles, _):
+            "longest distance \(Format.distance(miles)) \(Format.distanceLabel)"
+        case .duration(let seconds, _):
+            "longest time \(Format.duration(Int(seconds)))"
         }
     }
 
@@ -1191,6 +1249,10 @@ private struct FinishSheet: View {
             previous.map { "+\(Format.wholeWeight(e1RM - $0)) \(Format.unitLabel)" }
         case .reps(let reps, let previous):
             previous.map { "+\(reps - $0) \(reps - $0 == 1 ? "rep" : "reps")" }
+        case .distance(let miles, let previous):
+            previous.map { "+\(Format.distance(miles - $0)) \(Format.distanceLabel)" }
+        case .duration(let seconds, let previous):
+            previous.map { "+\(Format.duration(Int(seconds - $0)))" }
         }
     }
 

@@ -11,24 +11,30 @@ public struct LoadedSet: Identifiable, Sendable, RecordScorable {
     public let weight: Double?
     public let reps: Int?
     public let seconds: Double?
+    public let distance: Double?
     /// Stored, not computed: derived once from weight/reps at construction.
     /// e1RM is read tens of thousands of times per history load, so a
     /// computed property would redo the same math ~60k times per reload.
     public let e1RM: Double?
 
     public init(id: String, position: Int, isWarmup: Bool,
-                weight: Double?, reps: Int?, seconds: Double?) {
+                weight: Double?, reps: Int?, seconds: Double?, distance: Double? = nil) {
         self.id = id
         self.position = position
         self.isWarmup = isWarmup
         self.weight = weight
         self.reps = reps
         self.seconds = seconds
+        self.distance = distance
         if let weight, let reps {
             self.e1RM = Strength.estimatedOneRepMax(weight: weight, reps: reps)
         } else {
             self.e1RM = nil
         }
+    }
+
+    public var numbers: SetNumbers {
+        SetNumbers(weight: weight, reps: reps, seconds: seconds, distance: distance)
     }
 }
 
@@ -40,8 +46,14 @@ public struct LoadedExercise: Identifiable, Sendable {
     public let restSeconds: Int?
     public let sets: [LoadedSet]
 
-    /// Warm-up sets never count toward records.
-    public var bestE1RM: Double? { sets.filter { !$0.isWarmup }.compactMap(\.e1RM).max() }
+    public var bests: ExerciseBests { ExerciseBests(of: sets) }
+
+    /// The set that did best on the exercise's leading axis.
+    public var bestSet: LoadedSet? {
+        guard let axis = bests.leadingAxis(for: kind) else { return sets.first }
+        return sets.filter { $0.score?.axis == axis && !$0.isWarmup }
+            .max { ($0.score?.value ?? 0) < ($1.score?.value ?? 0) } ?? sets.first
+    }
 }
 
 public struct LoadedWorkout: Identifiable, Sendable {
@@ -85,12 +97,13 @@ public enum HistoryStore {
                             .sorted { $0.position < $1.position }
                             .map { LoadedSet(id: $0.id, position: $0.position,
                                              isWarmup: $0.isWarmup, weight: $0.weight,
-                                             reps: $0.reps, seconds: $0.seconds) }
+                                             reps: $0.reps, seconds: $0.seconds,
+                                             distance: $0.distance) }
                         return LoadedExercise(
                             id: item.id,
                             exerciseId: item.exerciseId,
                             name: exercise?.name ?? "Unknown",
-                            kind: exercise.flatMap { ExerciseKind(rawValue: $0.kind) } ?? .bodyweight,
+                            kind: exercise?.exerciseKind ?? .bodyweight,
                             restSeconds: item.restSeconds,
                             sets: sets)
                     }

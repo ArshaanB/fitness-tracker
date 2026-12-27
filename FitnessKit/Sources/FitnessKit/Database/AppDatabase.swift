@@ -113,6 +113,25 @@ public enum AppDatabase {
             try db.execute(sql: "ALTER TABLE workoutSet ADD COLUMN restSeconds INTEGER")
         }
 
+        migrator.registerMigration("v5-exercise-tracking") { db in
+            // Runs and planks were filed under equipment. Only the exercise's
+            // kind changes; no set is touched, so ones saved as weight and reps
+            // stay as they are.
+            for exercise in try Row.fetchAll(db, sql: "SELECT id, name FROM exercise") {
+                let id: String = exercise["id"]
+                let sets = try Row.fetchAll(db, sql: """
+                    SELECT s.weight, s.reps, s.seconds, s.distance FROM workoutSet s
+                    JOIN workoutItem i ON i.id = s.workoutItemId WHERE i.exerciseId = ?
+                    """, arguments: [id]).map {
+                    SetNumbers(weight: $0["weight"], reps: $0["reps"],
+                               seconds: $0["seconds"], distance: $0["distance"])
+                }
+                guard let kind = ExerciseKind.inferTimed(name: exercise["name"], loggedSets: sets) else { continue }
+                try db.execute(sql: "UPDATE exercise SET kind = ? WHERE id = ?",
+                               arguments: [kind.rawValue, id])
+            }
+        }
+
         return migrator
     }
 
