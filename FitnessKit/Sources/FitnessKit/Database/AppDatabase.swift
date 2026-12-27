@@ -113,26 +113,40 @@ public enum AppDatabase {
             try db.execute(sql: "ALTER TABLE workoutSet ADD COLUMN restSeconds INTEGER")
         }
 
-        migrator.registerMigration("v5-exercise-tracking") { db in
-            // Runs and planks were filed under equipment. Only the exercise's
-            // kind changes; no set is touched, so ones saved as weight and reps
-            // stay as they are.
-            for exercise in try Row.fetchAll(db, sql: "SELECT id, name FROM exercise") {
-                let id: String = exercise["id"]
-                let sets = try Row.fetchAll(db, sql: """
-                    SELECT s.weight, s.reps, s.seconds, s.distance FROM workoutSet s
-                    JOIN workoutItem i ON i.id = s.workoutItemId WHERE i.exerciseId = ?
-                    """, arguments: [id]).map {
-                    SetNumbers(weight: $0["weight"], reps: $0["reps"],
-                               seconds: $0["seconds"], distance: $0["distance"])
-                }
-                guard let kind = ExerciseKind.inferTimed(name: exercise["name"], loggedSets: sets) else { continue }
-                try db.execute(sql: "UPDATE exercise SET kind = ? WHERE id = ?",
-                               arguments: [kind.rawValue, id])
+        migrator.registerMigration("v4-sync-owner") { db in
+            // The cloud account this data belongs to; no row = never linked.
+            // Kept beside the data so both change in one transaction.
+            try db.create(table: "syncOwner") { t in
+                t.primaryKey("id", .integer)  // single row, id = 1
+                t.column("userId", .text).notNull()
             }
         }
 
+        migrator.registerMigration("v5-exercise-tracking") { db in
+            try sortOutTimedKinds(db)
+        }
+
         return migrator
+    }
+
+    /// Runs and planks used to be filed under equipment. Gives them the kind
+    /// that logs by time. Only the exercise's kind changes; no set is touched,
+    /// so ones saved as weight and reps stay as they are.
+    static func sortOutTimedKinds(_ db: Database) throws {
+        for exercise in try Row.fetchAll(db, sql: """
+            SELECT id, name FROM exercise WHERE kind NOT IN ('cardio', 'duration')
+            """) {
+            let id: String = exercise["id"]
+            let sets = try Row.fetchAll(db, sql: """
+                SELECT s.weight, s.reps, s.seconds, s.distance FROM workoutSet s
+                JOIN workoutItem i ON i.id = s.workoutItemId WHERE i.exerciseId = ?
+                """, arguments: [id]).map {
+                SetNumbers(weight: $0["weight"], reps: $0["reps"],
+                           seconds: $0["seconds"], distance: $0["distance"])
+            }
+            guard let kind = ExerciseKind.inferTimed(name: exercise["name"], loggedSets: sets) else { continue }
+            try db.execute(sql: "UPDATE exercise SET kind = ? WHERE id = ?", arguments: [kind.rawValue, id])
+        }
     }
 
     /// Tables that sync to Supabase, in foreign-key dependency order —
@@ -147,12 +161,15 @@ public enum AppDatabase {
     /// which is why the outbox is cleared LAST: a wipe (e.g. switching
     /// accounts) must leave nothing queued to push.
     public static func wipeAllData(in dbQueue: DatabaseQueue) throws {
-        try dbQueue.write { db in
-            for table in syncedTables.reversed() {
-                try db.execute(sql: "DELETE FROM \(table)")
-            }
-            try db.execute(sql: "DELETE FROM outbox")
+        try dbQueue.write { try wipeAllData($0) }
+    }
+
+    /// Same wipe inside a caller's transaction, so it can roll back with it.
+    static func wipeAllData(_ db: Database) throws {
+        for table in syncedTables.reversed() {
+            try db.execute(sql: "DELETE FROM \(table)")
         }
+        try db.execute(sql: "DELETE FROM outbox")
     }
 
     public static func open(at path: String) throws -> DatabaseQueue {

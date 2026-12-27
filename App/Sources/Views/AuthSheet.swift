@@ -17,6 +17,7 @@ struct AuthSheet: View {
     @State private var email = ""
     @State private var code = ""
     @State private var busy = false
+    @State private var actionTask: Task<Void, Never>?
     @State private var errorMessage: String?
     @FocusState private var focused: Bool
 
@@ -73,11 +74,11 @@ struct AuthSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(Theme.inkSecondary)
                     actionButton("Use my cloud data (replace phone)", disabled: false) {
-                        await sync.resolveDecision(uploadLocal: false, appModel: model)
+                        try await sync.resolveDecision(uploadLocal: false, appModel: model)
                         dismiss()
                     }
                     actionButton("Upload phone data to this account", disabled: false) {
-                        await sync.resolveDecision(uploadLocal: true, appModel: model)
+                        try await sync.resolveDecision(uploadLocal: true, appModel: model)
                         dismiss()
                     }
                     Text("Uploading merges the phone's workouts into the account. Replacing discards the phone's unlinked workouts.")
@@ -102,6 +103,11 @@ struct AuthSheet: View {
                 }
             }
             .onAppear { focused = true }
+            // Closing the sheet calls off a restore that is still downloading.
+            .onDisappear {
+                actionTask?.cancel()
+                sync.abandonDecision()
+            }
         }
         .presentationDetents([.medium])
     }
@@ -111,11 +117,13 @@ struct AuthSheet: View {
         Button {
             busy = true
             errorMessage = nil
-            Task {
+            actionTask = Task {
                 do {
                     try await action()
                 } catch {
                     errorMessage = "\(error.localizedDescription)"
+                    // The code is used up, so a retry starts with a new one.
+                    if error is SyncModel.RestoreFailure, sync.status == .signedOut { step = .email }
                 }
                 busy = false
             }
