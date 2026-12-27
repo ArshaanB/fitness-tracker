@@ -1120,14 +1120,14 @@ private struct FinishSheet: View {
                                         Text(pr.name)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(Theme.ink)
-                                        Text("est. 1RM \(Format.wholeWeight(pr.e1RM)) \(Format.unitLabel)")
+                                        Text(value(of: pr.record))
                                             .font(.caption)
                                             .foregroundStyle(Theme.inkSecondary)
                                             .monospacedDigit()
                                     }
                                     Spacer()
-                                    if let previous = pr.previousBest {
-                                        Text("+\(Format.wholeWeight(pr.e1RM - previous)) \(Format.unitLabel)")
+                                    if let gain = gain(of: pr.record) {
+                                        Text(gain)
                                             .font(.subheadline.weight(.bold))
                                             .foregroundStyle(Theme.ringHigh)
                                             .monospacedDigit()
@@ -1166,6 +1166,25 @@ private struct FinishSheet: View {
         }
         .presentationDetents([.medium, .large])
         .presentationBackground(Color(red: 245 / 255, green: 247 / 255, blue: 251 / 255))
+    }
+
+    private func value(of record: PersonalRecord) -> String {
+        switch record {
+        case .estimatedOneRepMax(let e1RM, _):
+            "est. 1RM \(Format.wholeWeight(e1RM)) \(Format.unitLabel)"
+        case .reps(let reps, _):
+            "most reps \(reps)"
+        }
+    }
+
+    /// Improvement over the previous best; nil for a first record.
+    private func gain(of record: PersonalRecord) -> String? {
+        switch record {
+        case .estimatedOneRepMax(let e1RM, let previous):
+            previous.map { "+\(Format.wholeWeight(e1RM - $0)) \(Format.unitLabel)" }
+        case .reps(let reps, let previous):
+            previous.map { "+\(reps - $0) \(reps - $0 == 1 ? "rep" : "reps")" }
+        }
     }
 
     private func stat(_ value: String, _ label: String) -> some View {
