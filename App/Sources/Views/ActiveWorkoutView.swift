@@ -815,6 +815,8 @@ private struct SetRow: View {
                 .multilineTextAlignment(.center)
                 .font(.body.weight(.semibold))
                 .monospacedDigit()
+                // "13.25" has to fit its box at large text sizes too.
+                .minimumScaleFactor(0.6)
                 .accessibilityLabel(label)
         }
     }
