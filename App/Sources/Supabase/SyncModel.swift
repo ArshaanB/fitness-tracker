@@ -39,8 +39,7 @@ final class SyncModel {
 
     /// The account id the local database belongs to (nil = never synced).
     private var ownerUserId: String? {
-        get { UserDefaults.standard.string(forKey: "syncOwnerUserId") }
-        set { UserDefaults.standard.set(newValue, forKey: "syncOwnerUserId") }
+        db.flatMap { try? SyncOwner.load(from: $0) }
     }
 
     private let client = SupabaseClient(supabaseURL: SupabaseConfig.url,
@@ -83,12 +82,12 @@ final class SyncModel {
         status = .idle
         let userId = session.user.id.uuidString
 
+        guard let db else { return true }
         if ownerUserId == userId {
             // Same account as before: business as usual.
             pushSoon()
             return true
         }
-        guard let db else { return true }
         do {
             let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
             let serverWorkouts = try await serverWorkoutCount(userId: userId)
@@ -103,11 +102,11 @@ final class SyncModel {
             case (nil, 0) where serverWorkouts > 0:
                 try await restoreFromCloud(replacingLocalData: false, userId: userId, appModel: appModel)
             case (nil, 0):
-                ownerUserId = userId
+                try SyncOwner.set(userId, in: db)
                 pushSoon()
             case (nil, _) where serverWorkouts == 0:
                 // Their own first backup: claim the local data and push it.
-                ownerUserId = userId
+                try SyncOwner.set(userId, in: db)
                 pushSoon()  // its own task: closing the sheet must not cancel it
             case (nil, let count):
                 // Unowned local data AND existing cloud data: only the user
@@ -133,8 +132,8 @@ final class SyncModel {
             throw RestoreFailure()
         }
         if uploadLocal {
+            if let db { try SyncOwner.set(userId, in: db) }
             pendingDecision = nil
-            ownerUserId = userId
             pushSoon()
             return
         }
@@ -341,19 +340,9 @@ final class SyncModel {
             from: SupabaseSource(client: client, userId: userId))
         try Task.checkCancellation()  // the sheet was closed during the download
         pendingDecision = nil  // past this point, closing the sheet changes nothing
-        // No owner while saving: if the app is killed in between, the next
-        // sign-in asks what to keep instead of trusting a stale marker.
-        let previousOwner = ownerUserId
-        ownerUserId = nil
-        do {
-            try await Task.detached {
-                try snapshot.store(in: db, replacingLocalData: replacingLocalData)
-            }.value
-        } catch {
-            ownerUserId = previousOwner
-            throw error
-        }
-        ownerUserId = userId
+        try await Task.detached {
+            try snapshot.store(in: db, replacingLocalData: replacingLocalData, owner: userId)
+        }.value
         appModel.refresh()
         touchSyncDate()
         setStatusIfSignedIn(.idle)

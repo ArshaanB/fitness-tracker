@@ -24,6 +24,21 @@ public enum CloudRestoreError: Error, Equatable {
     case incomplete(table: String, expected: Int, received: Int)
 }
 
+/// The cloud account the local data belongs to; nil = never linked to one.
+public enum SyncOwner {
+    public static func load(from dbQueue: DatabaseQueue) throws -> String? {
+        try dbQueue.read { try String.fetchOne($0, sql: "SELECT userId FROM syncOwner") }
+    }
+
+    public static func set(_ userId: String, in dbQueue: DatabaseQueue) throws {
+        try dbQueue.write { try set(userId, $0) }
+    }
+
+    static func set(_ userId: String, _ db: Database) throws {
+        try db.execute(sql: "INSERT OR REPLACE INTO syncOwner(id, userId) VALUES(1, ?)", arguments: [userId])
+    }
+}
+
 /// The server's settings row; it is keyed by account, so it has no local id.
 public struct CloudSettings: Codable, Sendable {
     public let weeklyGoal: Int
@@ -62,9 +77,9 @@ public struct CloudSnapshot: Sendable {
             settings: settings.first)
     }
 
-    /// Saves the snapshot in one transaction: any failure rolls back to the
-    /// data that was there before, outbox included.
-    public func store(in dbQueue: DatabaseQueue, replacingLocalData: Bool) throws {
+    /// Saves the snapshot and its owner in one transaction: any failure rolls
+    /// back to what was there before, outbox included.
+    public func store(in dbQueue: DatabaseQueue, replacingLocalData: Bool, owner: String) throws {
         try dbQueue.write { db in
             if replacingLocalData { try AppDatabase.wipeAllData(db) }
             let lastQueued = try Int64.fetchOne(db, sql: "SELECT MAX(seq) FROM outbox") ?? 0
@@ -78,6 +93,7 @@ public struct CloudSnapshot: Sendable {
             if let settings {
                 try SettingsRecord(weeklyGoal: settings.weeklyGoal, unit: settings.unit).save(db)
             }
+            try SyncOwner.set(owner, db)
             // These writes re-triggered the outbox; the server already has the
             // rows. Local changes queued before them still need their backup.
             try db.execute(sql: "DELETE FROM outbox WHERE seq > ?", arguments: [lastQueued])

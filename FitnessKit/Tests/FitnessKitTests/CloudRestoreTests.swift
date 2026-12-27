@@ -71,14 +71,15 @@ private func phoneWithData() throws -> DatabaseQueue {
         try BodyWeightRecord(id: "local-bw", measuredAt: t0, weight: 180).insert(d)
         try SettingsRecord(weeklyGoal: 4, unit: "lbs").insert(d)
     }
+    try SyncOwner.set("previous-user", in: db)
     return db
 }
 
-/// Every row of every synced table plus the outbox.
+/// Every row of every synced table plus the outbox and the owner.
 private func contents(of db: DatabaseQueue) throws -> [String: [Row]] {
     try db.read { d in
         var all: [String: [Row]] = [:]
-        for table in AppDatabase.syncedTables + ["outbox"] {
+        for table in AppDatabase.syncedTables + ["outbox", "syncOwner"] {
             all[table] = try Row.fetchAll(d, sql: "SELECT * FROM \(table) ORDER BY 1")
         }
         return all
@@ -86,7 +87,8 @@ private func contents(of db: DatabaseQueue) throws -> [String: [Row]] {
 }
 
 private func restore(_ cloud: FakeCloud, into db: DatabaseQueue, replacing: Bool = true) async throws {
-    try await CloudSnapshot.download(from: cloud).store(in: db, replacingLocalData: replacing)
+    try await CloudSnapshot.download(from: cloud).store(in: db, replacingLocalData: replacing,
+                                                                owner: "cloud-user")
 }
 
 @Suite struct CloudRestoreTests {
@@ -104,6 +106,7 @@ private func restore(_ cloud: FakeCloud, into db: DatabaseQueue, replacing: Bool
         #expect(after["workout"]?.first?["id"] == "cloud-w")
         #expect(after["settings"]?.first?["weeklyGoal"] == 5)
         #expect(after["outbox"]?.isEmpty == true)
+        #expect(try SyncOwner.load(from: db) == "cloud-user")
     }
 
     @Test(arguments: AppDatabase.syncedTables)
