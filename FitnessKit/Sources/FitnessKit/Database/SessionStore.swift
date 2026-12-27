@@ -55,7 +55,8 @@ public enum SessionStore {
             """, arguments: [itemId])
         return rows.map { row in
             LoadedSet(id: row["id"], position: row["position"], isWarmup: false,
-                      weight: row["weight"], reps: row["reps"], seconds: row["seconds"])
+                      weight: row["weight"], reps: row["reps"], seconds: row["seconds"],
+                      distance: row["distance"])
         }
     }
 
@@ -77,6 +78,7 @@ public enum SessionStore {
             var exercises: [StartedExercise] = []
             for (index, item) in (template?.items ?? []).enumerated() {
                 let previous = try previousWorkingSets(exerciseId: item.exerciseId, in: db)
+                let kind = try ExerciseRecord.fetchOne(db, key: item.exerciseId)?.exerciseKind ?? .bodyweight
                 let itemRecord = WorkoutItemRecord(workoutId: workout.id,
                                                    exerciseId: item.exerciseId,
                                                    position: index + 1,
@@ -89,8 +91,7 @@ public enum SessionStore {
                     let prev = position <= previous.count ? previous[position - 1] : previous.last
                     let set = WorkoutSetRecord(workoutItemId: itemRecord.id,
                                                position: position,
-                                               weight: prev?.weight,
-                                               reps: prev?.reps)
+                                               numbers: prev?.numbers.kept(for: kind) ?? SetNumbers())
                     try set.insert(db)
                     sets.append(set)
                 }
@@ -125,8 +126,7 @@ public enum SessionStore {
                     let set = WorkoutSetRecord(workoutItemId: itemRecord.id,
                                                position: setIndex + 1,
                                                isWarmup: sourceSet.isWarmup,
-                                               weight: sourceSet.weight,
-                                               reps: sourceSet.reps)
+                                               numbers: sourceSet.numbers.kept(for: exercise.kind))
                     try set.insert(db)
                     sets.append(set)
                 }
@@ -271,8 +271,8 @@ public enum SessionStore {
 
     /// Drops sets that were added in the history editor but never given
     /// numbers, then renumbers the rest. An exercise with nothing but blank
-    /// sets keeps its first one: the user added it on purpose, and a run or a
-    /// plank has no weight or reps to type. Returns true if anything changed.
+    /// sets keeps its first one: the user added it on purpose. Returns true if
+    /// anything changed.
     @discardableResult
     public static func removeUnloggedSets(workoutId: String,
                                           in dbQueue: DatabaseQueue) throws -> Bool {

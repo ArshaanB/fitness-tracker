@@ -41,9 +41,8 @@ struct WorkoutEditorSheet: View {
             guard case .loading = state, let db = model.db else { return }
             editor.configure(db: db)
             let loaded = editor.loadForEditing(workoutId: workoutId,
-                                               baselines: model.bestE1RMByExerciseId,
-                                               repBaselines: model.bestRepsByExerciseId,
-                                               exerciseNames: model.exerciseNames)
+                                               bests: model.bestsByExerciseId,
+                                               exercises: model.exerciseRecordsById)
             state = loaded ? .ready : .missing
             #if DEBUG
             // Scripted end-to-end test: SIMCTL_CHILD_EDIT_TEST=1 exercises
@@ -63,7 +62,7 @@ struct WorkoutEditorSheet: View {
         editor.setTiming(startedAt: editor.startedAt.addingTimeInterval(86_400),
                          durationSeconds: 45 * 60)
         if let first = editor.exercises.first, let set = first.sets.first {
-            editor.updateSet(exerciseId: first.id, setId: set.id, weight: 123, reps: 9)
+            editor.updateSet(exerciseId: first.id, setId: set.id) { $0.weight = 123; $0.reps = 9 }
             editor.toggleWarmup(exerciseId: first.id, setId: set.id)
             // Delete the last set, then add one: the survivor pattern proves
             // both (the new set copies the new last set, not the deleted one).
@@ -78,15 +77,15 @@ struct WorkoutEditorSheet: View {
         }
         var present = Set(editor.exercises.map(\.exerciseId))
         if let candidate = model.exercises.first(where: { !present.contains($0.id) }),
+           let record = model.exerciseRecordsById[candidate.id],
            let target = editor.exercises.last {
-            editor.replaceExercise(itemId: target.id, exerciseId: candidate.id, name: candidate.name,
-                                   restSeconds: nil, baseline: nil, repBaseline: nil,
+            editor.replaceExercise(itemId: target.id, with: record, restSeconds: nil, bests: nil,
                                    previous: model.previousWorkingSets(exerciseId: candidate.id))
         }
         present = Set(editor.exercises.map(\.exerciseId))
-        if let extra = model.exercises.first(where: { !present.contains($0.id) }) {
-            editor.addExercise(exerciseId: extra.id, name: extra.name, restSeconds: nil,
-                               baseline: nil, repBaseline: nil,
+        if let extra = model.exercises.first(where: { !present.contains($0.id) }),
+           let record = model.exerciseRecordsById[extra.id] {
+            editor.addExercise(record, restSeconds: nil, bests: nil,
                                previous: model.previousWorkingSets(exerciseId: extra.id))
         }
         editor.flushPendingSaves()

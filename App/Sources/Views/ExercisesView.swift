@@ -127,14 +127,8 @@ private struct ExerciseRow: View {
                     .monospacedDigit()
             }
             Spacer()
-            if let best = exercise.bestE1RM {
-                Text("\(Format.wholeWeight(best)) e1RM")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.inkSecondary)
-                    .monospacedDigit()
-            } else if let bestReps = exercise.bestReps {
-                // Bodyweight movements: the rep record is the headline number.
-                Text("\(bestReps) reps")
+            if let axis = exercise.leadingAxis, let best = exercise.bests.value(on: axis) {
+                Text(Format.recordSummary(best, on: axis))
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Theme.inkSecondary)
                     .monospacedDigit()

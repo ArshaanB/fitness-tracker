@@ -60,8 +60,14 @@ public enum StrongImporter {
                         ?? existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] {
                         exerciseId = id
                     } else {
-                        let record = ExerciseRecord(name: exercise.name,
-                                                    kind: ExerciseKind.infer(fromStrongName: exercise.name))
+                        let sets = workouts.flatMap(\.exercises).filter { $0.name == exercise.name }
+                            .flatMap(\.sets)
+                            .map { SetNumbers(weight: $0.weight, reps: $0.reps,
+                                              seconds: $0.seconds, distance: $0.distance) }
+                        let record = ExerciseRecord(
+                            name: exercise.name,
+                            kind: ExerciseKind.inferTimed(name: exercise.name, loggedSets: sets)
+                                ?? ExerciseKind.infer(fromStrongName: exercise.name))
                         try record.insert(db)
                         exerciseIds[exercise.name] = record.id
                         exerciseId = record.id

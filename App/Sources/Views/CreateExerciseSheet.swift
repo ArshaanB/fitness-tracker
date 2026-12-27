@@ -1,7 +1,7 @@
 import FitnessKit
 import SwiftUI
 
-/// Names a new exercise and picks its equipment. Opened from the exercise
+/// Names a new exercise and picks its type, which decides what gets logged. Opened from the exercise
 /// picker, prefilled with whatever was being searched for.
 struct CreateExerciseSheet: View {
     @Environment(AppModel.self) private var model
@@ -35,8 +35,8 @@ struct CreateExerciseSheet: View {
                     }
                 }
 
-                Section("Equipment") {
-                    Picker("Equipment", selection: $kind) {
+                Section("Type") {
+                    Picker("Type", selection: $kind) {
                         ForEach(ExerciseKind.allCases, id: \.self) { kind in
                             Text(label(kind))
                                 .font(.subheadline.weight(.semibold))
@@ -72,6 +72,8 @@ struct CreateExerciseSheet: View {
         case .dumbbell: "Dumbbell"
         case .machine: "Machine or cable"
         case .bodyweight: "Bodyweight"
+        case .cardio: "Cardio (distance and time)"
+        case .duration: "Timed (like a plank)"
         }
     }
 

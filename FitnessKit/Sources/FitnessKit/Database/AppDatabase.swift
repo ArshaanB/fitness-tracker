@@ -131,7 +131,31 @@ public enum AppDatabase {
             try db.execute(sql: "ALTER TABLE exercise ADD COLUMN originalName TEXT")
         }
 
+        migrator.registerMigration("v5-exercise-tracking") { db in
+            try sortOutTimedKinds(db)
+        }
+
         return migrator
+    }
+
+    /// Runs and planks used to be filed under equipment. Gives them the kind
+    /// that logs by time. Only the exercise's kind changes; no set is touched,
+    /// so ones saved as weight and reps stay as they are.
+    static func sortOutTimedKinds(_ db: Database) throws {
+        for exercise in try Row.fetchAll(db, sql: """
+            SELECT id, name FROM exercise WHERE kind NOT IN ('cardio', 'duration')
+            """) {
+            let id: String = exercise["id"]
+            let sets = try Row.fetchAll(db, sql: """
+                SELECT s.weight, s.reps, s.seconds, s.distance FROM workoutSet s
+                JOIN workoutItem i ON i.id = s.workoutItemId WHERE i.exerciseId = ?
+                """, arguments: [id]).map {
+                SetNumbers(weight: $0["weight"], reps: $0["reps"],
+                           seconds: $0["seconds"], distance: $0["distance"])
+            }
+            guard let kind = ExerciseKind.inferTimed(name: exercise["name"], loggedSets: sets) else { continue }
+            try db.execute(sql: "UPDATE exercise SET kind = ? WHERE id = ?", arguments: [kind.rawValue, id])
+        }
     }
 
     /// Tables that sync to Supabase, in foreign-key dependency order —
