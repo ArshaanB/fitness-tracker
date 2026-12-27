@@ -557,8 +557,6 @@ private struct SetRow: View {
     @State private var weightText = ""
     @State private var repsText = ""
     @State private var distanceText = ""
-    @State private var timeText = ""
-    @FocusState private var timeFocused: Bool
     /// Swipe actions: how far the row is dragged left; -trayWidth is "open".
     @State private var swipeOffset: CGFloat = 0
     @State private var showSetRest = false
@@ -758,7 +756,6 @@ private struct SetRow: View {
             weightText = set.weight.map { Format.weight($0) } ?? ""
             repsText = set.reps.map(String.init) ?? ""
             distanceText = set.distance.map { Format.distance($0) } ?? ""
-            timeText = set.seconds.map { Format.duration(Int($0)) } ?? ""
         }
     }
 
@@ -802,37 +799,33 @@ private struct SetRow: View {
     }
 
     private func timeField(width: CGFloat) -> some View {
-        entryField($timeText, width: width, keyboard: .numberPad, label: "Time")
-            .focused($timeFocused)
-            .onChange(of: timeText) { _, text in
-                let formatted = DurationEntry.format(text)
-                // Changing the text runs this again with the formatted version.
-                if text != formatted { timeText = formatted; return }
-                if text == (set.seconds.map { Format.duration(Int($0)) } ?? "") { return }
-                session.updateSet(exerciseId: exercise.id, setId: set.id) {
-                    $0.seconds = DurationEntry.seconds(from: text)
-                }
+        entryBox(width: width) {
+            TimeEntryField(seconds: set.seconds) { seconds in
+                session.updateSet(exerciseId: exercise.id, setId: set.id) { $0.seconds = seconds }
             }
-            .onChange(of: timeFocused) { _, focused in
-                // 0:90 becomes 1:30 once typing is over.
-                if !focused { timeText = set.seconds.map { Format.duration(Int($0)) } ?? "" }
-            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private func entryField(_ text: Binding<String>, width: CGFloat, keyboard: UIKeyboardType,
                             label: String) -> some View {
-        TextField("", text: text)
-            .keyboardType(keyboard)
-            .multilineTextAlignment(.center)
-            .font(.body.weight(.semibold))
-            .monospacedDigit()
-            .minimumScaleFactor(0.7)
+        entryBox(width: width) {
+            TextField("", text: text)
+                .keyboardType(keyboard)
+                .multilineTextAlignment(.center)
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+                .accessibilityLabel(label)
+        }
+    }
+
+    private func entryBox(width: CGFloat, @ViewBuilder field: () -> some View) -> some View {
+        field()
             .padding(.vertical, 7)
             .background(set.completed && !session.isEditor ? .clear
                             : Color(red: 234 / 255, green: 239 / 255, blue: 247 / 255),
                         in: RoundedRectangle(cornerRadius: 9))
             .frame(width: width)
-            .accessibilityLabel(label)
     }
 
     /// Accepts both "." and "," as decimal separators.

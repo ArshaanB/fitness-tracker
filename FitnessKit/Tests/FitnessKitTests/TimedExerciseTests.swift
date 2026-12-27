@@ -41,6 +41,14 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
         #expect(DurationEntry.seconds(from: "") == nil)
     }
 
+    @Test func editsKeyByKey() {
+        #expect("10530".reduce("") { DurationEntry.edit($0, typing: String($1)) } == "1:05:30")
+        #expect(DurationEntry.edit("1:30", typing: "") == "0:13")
+        #expect(DurationEntry.edit("1:30", typing: "4", replacingAll: true) == "0:04")
+        #expect(DurationEntry.edit("1:30", typing: "", replacingAll: true) == "")
+        #expect(DurationEntry.edit("12:34:56", typing: "7") == "12:34:56")
+    }
+
     @Test func readsSeconds() {
         #expect(DurationEntry.seconds(from: "0:45") == 45)
         #expect(DurationEntry.seconds(from: "0:90") == 90)

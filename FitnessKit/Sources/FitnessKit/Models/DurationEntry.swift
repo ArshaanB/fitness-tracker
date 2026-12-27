@@ -12,6 +12,12 @@ public enum DurationEntry {
         return rest.count > 2 ? "\(rest.dropLast(2)):\(rest.suffix(2)):\(seconds)" : "\(rest):\(seconds)"
     }
 
+    /// The text after one key press, or a paste. Empty `string` is delete.
+    public static func edit(_ text: String, typing string: String, replacingAll: Bool = false) -> String {
+        if replacingAll { return format(string) }
+        return format(string.isEmpty ? String(text.dropLast()) : text + string)
+    }
+
     /// Nil when nothing but zeros has been typed. 0:90 is ninety seconds.
     public static func seconds(from text: String) -> Double? {
         guard let value = Int(digits(in: text)) else { return nil }
