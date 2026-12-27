@@ -200,6 +200,7 @@ struct ExercisePickerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var searching = false
     // Ordered: exercises are added in the order they were tapped.
     @State private var selectedIds: [String] = []
     @State private var showCreate = false
@@ -211,6 +212,10 @@ struct ExercisePickerView: View {
     var singleSelect = false
     var title = "Add Exercises"
     let onPick: ([ExerciseRecord]) -> Void
+
+    private var addTitle: String {
+        selectedIds.count > 1 ? "Add \(selectedIds.count)" : "Add"
+    }
 
     private var trimmedSearch: String {
         search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -251,7 +256,26 @@ struct ExercisePickerView: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Search exercises")
+            .listStyle(.insetGrouped)
+            .searchable(text: $search, isPresented: $searching, prompt: "Search exercises")
+            .safeAreaInset(edge: .bottom) {
+                // An open search field hides the toolbar, and Add with it.
+                if searching, !singleSelect, !selectedIds.isEmpty {
+                    Button {
+                        commit(selectedIds, from: yours + catalog)
+                    } label: {
+                        Text(addTitle)
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Theme.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                }
+            }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -260,7 +284,7 @@ struct ExercisePickerView: View {
                 }
                 if !singleSelect {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button(selectedIds.count > 1 ? "Add \(selectedIds.count)" : "Add") {
+                        Button(addTitle) {
                             commit(selectedIds, from: yours + catalog)
                         }
                         .fontWeight(.semibold)
@@ -273,6 +297,7 @@ struct ExercisePickerView: View {
                     createdIds.insert(record.id, at: 0)
                     selectedIds.append(record.id)
                     search = ""
+                    searching = false
                 }
             }
         }
