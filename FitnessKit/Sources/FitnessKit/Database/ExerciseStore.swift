@@ -104,6 +104,19 @@ public enum ExerciseStore {
         }
     }
 
+    /// Doing a deleted exercise again (a repeated workout, a newer Strong
+    /// import) brings it back to the lists. One deleted during or after the
+    /// workout stays deleted.
+    static func restoreLogged(in workout: WorkoutRecord, db: Database) throws {
+        for var record in try ExerciseRecord.filter(Column("archivedAt") != nil).fetchAll(db) {
+            guard let archivedAt = record.archivedAt, archivedAt < workout.startedAt,
+                  try WorkoutItemRecord.filter(Column("workoutId") == workout.id
+                      && Column("exerciseId") == record.id).fetchCount(db) > 0 else { continue }
+            record.archivedAt = nil
+            try record.update(db)
+        }
+    }
+
     private static func isLogged(_ id: String, in db: Database) throws -> Bool {
         try WorkoutItemRecord.filter(Column("exerciseId") == id).fetchCount(db) > 0
     }

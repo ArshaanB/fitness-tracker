@@ -21,12 +21,15 @@ public enum StrongImporter {
             // Exercises the user already had also match ignoring case, so
             // creating "sled push" and importing "Sled Push" gives one.
             var existingIdsIgnoringCase: [String: String] = [:]
-            for exercise in try ExerciseRecord.fetchAll(db) {
+            // Deleted ones first, so one still in use wins its spelling.
+            let existing = try ExerciseRecord.fetchAll(db)
+            for exercise in existing.filter({ $0.archivedAt != nil })
+                + existing.filter({ $0.archivedAt == nil }) {
                 exerciseIds[exercise.name] = exercise.id
                 existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] = exercise.id
             }
             // Renamed ones match under their old name, unless it's in use again.
-            for exercise in try ExerciseRecord.fetchAll(db) {
+            for exercise in existing {
                 guard let key = exercise.originalName.map(ExerciseStore.matchKey),
                       existingIdsIgnoringCase[key] == nil else { continue }
                 existingIdsIgnoringCase[key] = exercise.id
@@ -84,6 +87,7 @@ public enum StrongImporter {
                         summary.setsImported += 1
                     }
                 }
+                try ExerciseStore.restoreLogged(in: workoutRecord, db: db)
             }
             return summary
         }

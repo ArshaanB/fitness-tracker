@@ -333,6 +333,44 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(try ExerciseStore.all(from: db).map(\.id) == [typo.id])
     }
 
+    @Test func doingADeletedExerciseAgainBringsItBack() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        func isArchived() throws -> Bool { try ExerciseStore.all(from: db).first?.archivedAt != nil }
+        try log(exercise.id, in: db)
+
+        // Deleted during a workout: finishing that one doesn't undo it.
+        let running = try SessionStore.start(template: nil, name: "Run", at: t0.addingTimeInterval(1000), into: db)
+        let item = WorkoutItemRecord(workoutId: running.workout.id, exerciseId: exercise.id, position: 1)
+        try SessionStore.insertItem(item, in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: item.id, position: 1, reps: 5,
+                                                    completedAt: t0.addingTimeInterval(1500)), in: db)
+        try ExerciseStore.delete(id: exercise.id, at: t0.addingTimeInterval(2000), in: db)
+        try SessionStore.finish(workoutId: running.workout.id, at: t0.addingTimeInterval(2500), in: db)
+        #expect(try isArchived())
+
+        // Logged in a later workout: it's back.
+        try log(exercise.id, at: t0.addingTimeInterval(9000), in: db)
+        #expect(try !isArchived())
+    }
+
+    @Test func importRestoresOnlyForWorkoutsAfterTheDelete() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        try log(exercise.id, in: db)
+        try ExerciseStore.delete(id: exercise.id, at: t0, in: db)  // June 2025
+        func run(_ date: String) throws -> Bool {
+            let csv = """
+            Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds
+            \(date) 10:00:00,"A",45m,"Sled Push",1,135,8.0,0,0.0
+            """
+            try StrongImporter.run(try StrongImport.parse(csv: csv), into: db)
+            return try ExerciseStore.all(from: db).map(\.archivedAt) == [nil]
+        }
+        #expect(try !run("2025-01-05"))
+        #expect(try run("2026-01-05"))
+    }
+
     /// A Strong export can hold two spellings of one exercise.
     @Test func deletedSpellingStaysOutOfTheWay() throws {
         let db = try AppDatabase.inMemory()
