@@ -93,7 +93,8 @@ final class AppModel {
         exerciseRecords = exerciseWrites == writesBefore
             ? result.exerciseRecords : try ExerciseStore.all(from: db)
         lastRestByExerciseId = result.lastRest
-        templates = result.templates
+        templates = exerciseWrites == writesBefore
+            ? result.templates : try TemplateStore.loadAll(from: db)
         workoutsAscending = result.workoutsAscending
         workoutsById = Dictionary(uniqueKeysWithValues: result.workoutsAscending.map { ($0.id, $0) })
         weeklyGoal = result.weeklyGoal

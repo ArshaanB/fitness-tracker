@@ -21,6 +21,7 @@ Same logical schema in SQLite and Postgres. All IDs are client-generated UUIDs (
 users            (Supabase auth)
 exercises        id, user_id, name, kind,       -- kind: barbell | dumbbell | machine | bodyweight
                  archived_at                    -- deleted by the user, kept because workouts use it
+                 original_name                  -- before the first rename; Strong imports match it too
 templates        id, user_id, name, position, archived_at
 template_items   id, template_id, exercise_id, position,
                  superset_group,                -- nullable int; unused in v1 (supersets deferred), kept for later

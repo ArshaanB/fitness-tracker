@@ -578,7 +578,9 @@ final class WorkoutSessionModel {
         }
         guard var rest else { return }
         if rest.exerciseName == old { rest.exerciseName = newName }
-        if let text = rest.nextText, text.hasPrefix(old + " ") {
+        // nextSetText's two forms: "Bench" must not match "Bench Press set 2".
+        if let text = rest.nextText,
+           text.hasPrefix(old + " set ") || text.hasPrefix(old + " warm-up") {
             rest.nextText = newName + text.dropFirst(old.count)
         }
         self.rest = rest

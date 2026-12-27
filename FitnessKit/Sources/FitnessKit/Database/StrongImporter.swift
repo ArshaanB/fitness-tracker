@@ -25,6 +25,12 @@ public enum StrongImporter {
                 exerciseIds[exercise.name] = exercise.id
                 existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] = exercise.id
             }
+            // Renamed ones match under their old name, unless it's in use again.
+            for exercise in try ExerciseRecord.fetchAll(db) {
+                guard let key = exercise.originalName.map(ExerciseStore.matchKey),
+                      existingIdsIgnoringCase[key] == nil else { continue }
+                existingIdsIgnoringCase[key] = exercise.id
+            }
 
             for workout in workouts {
                 let exists = try WorkoutRecord

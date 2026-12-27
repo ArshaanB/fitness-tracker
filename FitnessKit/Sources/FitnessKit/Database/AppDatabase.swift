@@ -117,6 +117,9 @@ public enum AppDatabase {
             // Set when the user deletes an exercise their workouts still use:
             // hidden from lists, but the history keeps its row.
             try db.execute(sql: "ALTER TABLE exercise ADD COLUMN archivedAt DATETIME")
+            // The name before the first rename, so later Strong imports still
+            // find the exercise.
+            try db.execute(sql: "ALTER TABLE exercise ADD COLUMN originalName TEXT")
         }
 
         return migrator

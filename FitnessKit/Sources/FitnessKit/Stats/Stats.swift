@@ -46,7 +46,7 @@ public struct ExerciseHistory: Identifiable, Sendable {
 }
 
 extension ExerciseHistory {
-    init(unlogged record: ExerciseRecord) {
+    public init(unlogged record: ExerciseRecord) {
         self.init(id: record.id, name: record.name,
                   kind: ExerciseKind(rawValue: record.kind) ?? .bodyweight,
                   sessions: [], bestE1RM: nil, heaviestWeight: nil, bestSet: nil, bestReps: nil)

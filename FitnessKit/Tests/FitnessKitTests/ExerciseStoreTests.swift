@@ -308,6 +308,51 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(listed.map(\.sessionCount) == [1, 0])
     }
 
+    @Test func importFindsARenamedExerciseByItsOldName() throws {
+        let db = try AppDatabase.inMemory()
+        let exercise = try ExerciseStore.create(name: "Bayesian Curl", kind: .machine, in: db)
+        try ExerciseStore.rename(id: exercise.id, to: "Cable Curl", in: db)
+        try ExerciseStore.rename(id: exercise.id, to: "Behind Back Curl", in: db)
+        let csv = """
+        Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds
+        2026-01-05 10:00:00,"A",45m,"Bayesian Curl",1,35,8.0,0,0.0
+        """
+        let summary = try StrongImporter.run(try StrongImport.parse(csv: csv), into: db)
+        #expect(summary.exercisesCreated == 0)
+        #expect(try histories(db).map(\.name) == ["Behind Back Curl"])
+    }
+
+    @Test func deletedNameIsFreeOnceNoWorkoutUsesIt() throws {
+        let db = try AppDatabase.inMemory()
+        let old = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
+        let typo = try ExerciseStore.create(name: "Sled Psuh", kind: .machine, in: db)
+        let workout = try log(old.id, in: db)
+        #expect(try ExerciseStore.delete(id: old.id, in: db) == .archived)
+        try SessionStore.discard(workoutId: workout, in: db)
+        try ExerciseStore.rename(id: typo.id, to: "Sled Push", in: db)
+        #expect(try ExerciseStore.all(from: db).map(\.id) == [typo.id])
+    }
+
+    /// A Strong export can hold two spellings of one exercise.
+    @Test func deletedSpellingStaysOutOfTheWay() throws {
+        let db = try AppDatabase.inMemory()
+        let deleted = ExerciseRecord(name: "sled push", kind: .machine)
+        let kept = ExerciseRecord(name: "Sled Push", kind: .machine)
+        try db.write { try deleted.insert($0); try kept.insert($0) }
+        try log(deleted.id, in: db)
+        try ExerciseStore.delete(id: deleted.id, in: db)
+        #expect(throws: ExerciseStore.CreateError.alreadyExists("Sled Push")) {
+            try ExerciseStore.create(name: "sled push", kind: .machine, in: db)
+        }
+        #expect(try ExerciseStore.rename(id: kept.id, to: "SLED PUSH", in: db).name == "SLED PUSH")
+    }
+
+    /// The server only clears a column it is sent.
+    @Test func restoredExerciseSyncsAnExplicitNull() throws {
+        let json = try JSONEncoder().encode(ExerciseRecord(name: "Sled Push", kind: .machine))
+        #expect(String(decoding: json, as: UTF8.self).contains("\"archivedAt\":null"))
+    }
+
     /// The upgrade on a phone that already has workouts.
     @Test func archiveMigrationKeepsExistingData() throws {
         let db = try DatabaseQueue()

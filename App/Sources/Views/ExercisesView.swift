@@ -79,7 +79,7 @@ struct ExercisesView: View {
             }
             .searchable(text: $search, prompt: "Search exercises")
             .navigationDestination(for: ExerciseRoute.self) { route in
-                ExerciseDetailView(exercise: route.exercise)
+                ExerciseDetailView(exercise: route.exercise, canEdit: true)
             }
             #if DEBUG
             // Screenshot/dev hook: SIMCTL_CHILD_OPEN_EXERCISE="Bench Press".

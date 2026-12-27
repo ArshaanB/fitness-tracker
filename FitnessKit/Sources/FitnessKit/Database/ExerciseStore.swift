@@ -67,12 +67,19 @@ public enum ExerciseStore {
             var record = try editable(id, in: db)
             guard record.name != trimmed else { return record }
             if let taken = try find(trimmed, excluding: id, in: db) {
-                throw taken.archivedAt == nil ? CreateError.alreadyExists(taken.name)
-                                              : EditError.usedByDeleted(taken.name)
+                guard taken.archivedAt != nil else { throw CreateError.alreadyExists(taken.name) }
+                if try !isLogged(taken.id, in: db) {
+                    try taken.delete(db)  // its workouts have gone since
+                } else if taken.name == trimmed || !isSame(record.name, trimmed) {
+                    throw EditError.usedByDeleted(taken.name)
+                }
+                // Otherwise an import left two spellings, one since deleted,
+                // and this only changes the case of the other.
             }
             if let entry = ExerciseCatalog.entries.first(where: { isSame($0.name, trimmed) }) {
                 throw CreateError.alreadyExists(entry.name)
             }
+            if record.originalName == nil { record.originalName = record.name }
             record.name = trimmed
             try record.update(db)
             return record
@@ -87,7 +94,7 @@ public enum ExerciseStore {
         try dbQueue.write { db in
             var record = try editable(id, in: db)
             try TemplateItemRecord.filter(Column("exerciseId") == id).deleteAll(db)
-            if try WorkoutItemRecord.filter(Column("exerciseId") == id).fetchCount(db) > 0 {
+            if try isLogged(id, in: db) {
                 record.archivedAt = date
                 try record.update(db)
                 return .archived
@@ -95,6 +102,10 @@ public enum ExerciseStore {
             try record.delete(db)
             return .removed
         }
+    }
+
+    private static func isLogged(_ id: String, in db: Database) throws -> Bool {
+        try WorkoutItemRecord.filter(Column("exerciseId") == id).fetchCount(db) > 0
     }
 
     private static func editable(_ id: String, in db: Database) throws -> ExerciseRecord {
@@ -116,9 +127,12 @@ public enum ExerciseStore {
 
     private static func find(_ name: String, excluding id: String? = nil,
                              in db: Database) throws -> ExerciseRecord? {
-        let records = try ExerciseRecord.fetchAll(db).filter { $0.id != id }
-        // An exact match wins: an imported library may hold two spellings.
-        return records.first { $0.name == name } ?? records.first { isSame($0.name, name) }
+        let all = try ExerciseRecord.fetchAll(db).filter { $0.id != id }
+        // One still in use wins over a deleted one.
+        let records = all.filter { $0.archivedAt == nil } + all.filter { $0.archivedAt != nil }
+        // Then an exact match: an imported library may hold two spellings.
+        let matches = records.filter { isSame($0.name, name) }
+        return matches.first { $0.name == name && $0.archivedAt == nil } ?? matches.first
     }
 
     static func isSame(_ a: String, _ b: String) -> Bool {

@@ -6,18 +6,23 @@ struct ExerciseDetailView: View {
     @Environment(WorkoutSessionModel.self) private var session
     @Environment(\.dismiss) private var dismiss
     private let initial: ExerciseHistory
+    /// Off when opened from inside a workout: `session` may then be the history
+    /// editor's, and the exercise is in use on the screen behind.
+    private let canEdit: Bool
 
     @State private var showRename = false
     @State private var showDeleteConfirm = false
     @State private var showDeleteFailed = false
 
-    init(exercise: ExerciseHistory) {
+    init(exercise: ExerciseHistory, canEdit: Bool = false) {
         initial = exercise
+        self.canEdit = canEdit
     }
 
     /// Always the live copy, so a rename or a new session shows up here.
     private var exercise: ExerciseHistory {
-        model.exercises.first { $0.id == initial.id } ?? initial
+        model.exercises.first { $0.id == initial.id }
+            ?? record.map(ExerciseHistory.init(unlogged:)) ?? initial
     }
     private var record: ExerciseRecord? {
         model.exerciseRecords.first { $0.id == initial.id }
@@ -52,7 +57,7 @@ struct ExerciseDetailView: View {
         .navigationTitle(name)
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            if let record, record.isCustom {
+            if canEdit, let record, record.isCustom {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button {
