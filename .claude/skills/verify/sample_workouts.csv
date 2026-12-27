@@ -1,0 +1,12 @@
+Date,Workout Name,Duration,Exercise Name,Set Order,Weight,Reps,Distance,Seconds,Notes,Workout Notes,RPE
+2026-08-03 09:00:00,"Push Day",48m,"Bench Press (Barbell)",1,185.0,8.0,0,0.0,,,
+2026-08-03 09:00:00,"Push Day",48m,"Bench Press (Barbell)",Rest Timer,0,0.0,0,90.0,,,
+2026-08-03 09:00:00,"Push Day",48m,"Bench Press (Barbell)",2,195.0,6.0,0,0.0,,,
+2026-08-05 09:00:00,"Pull Day",1h 2m,"Deadlift (Barbell)",1,295.0,5.0,0,0.0,,,
+2026-08-05 09:00:00,"Pull Day",1h 2m,"Pull Up",1,0.0,9.0,0,0.0,,,
+2026-08-10 09:00:00,"Push Day",51m,"Bench Press (Barbell)",W,135.0,5.0,0,0.0,,,
+2026-08-10 09:00:00,"Push Day",51m,"Bench Press (Barbell)",1,205.0,8.0,0,0.0,,"sample data",
+2026-08-10 09:00:00,"Push Day",51m,"Bench Press (Barbell)",Rest Timer,0,0.0,0,90.0,,,
+2026-08-10 09:00:00,"Push Day",51m,"Bench Press (Barbell)",2,215.0,6.0,0,0.0,,,
+2026-08-10 09:00:00,"Push Day",51m,"Pull Up",1,0.0,10.0,0,0.0,"slow negatives",,
+2026-08-10 09:00:00,"Push Day",51m,"Plank",1,0.0,0.0,0,60.0,,,
