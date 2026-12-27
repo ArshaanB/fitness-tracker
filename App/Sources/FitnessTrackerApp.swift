@@ -49,6 +49,7 @@ struct FitnessTrackerApp: App {
                     }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    session.setInBackground(phase == .background)
                     if phase == .background {
                         // Debounced set edits must hit disk before a kill.
                         session.flushPendingSaves()

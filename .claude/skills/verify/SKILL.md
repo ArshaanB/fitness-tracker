@@ -1,0 +1,81 @@
+---
+name: verify
+description: Verify a change to the fitness-tracker iOS app by building it, running the tests, trying the change in a simulator and checking screenshots. Use after every bug fix, feature or UI/UX change in this repo, before calling the work done, committing it as finished or opening a pull request.
+---
+
+# Verify
+
+Work through the steps in order. Stop and fix on a failure, then start again from step 1.
+If nothing that ships in the app changed (docs, comments, this skill), say so and skip steps 2 to 4.
+
+Run everything from the root of the checkout you changed. Shell variables don't carry over between calls, so start each block with:
+
+```bash
+cd "$(git rev-parse --show-toplevel)"; SIM="verify-$(basename "$PWD")"
+```
+
+**Never touch:** `data/strong_workouts.csv` if it already exists (it is Arshaan's real, gitignored export), or any simulator other than `$SIM`. Other sessions may be using them.
+
+## 1. Tests
+
+```bash
+(cd FitnessKit && swift test --force-resolved-versions)
+```
+
+Changed logic needs a test that fails without the change. Logic in `FitnessKit/` goes in `FitnessKit/Tests/`. `App/` has no test target, so cover it in step 3, or move pure logic into FitnessKit if that fits.
+
+The flag stops the run from rewriting `Package.resolved`. Run this before step 2: `RealExportTests` skips when the export is missing but fails on the sample CSV.
+
+## 2. Build
+
+The build fails without `data/strong_workouts.csv`, although `project.yml` calls it optional. Fill in the sample only when it is missing, and remove it afterwards:
+
+```bash
+MADE=; [ -e data/strong_workouts.csv ] || { mkdir -p data; cp .claude/skills/verify/sample_workouts.csv data/strong_workouts.csv; MADE=1; }
+(cd App && xcodegen generate -q && xcodebuild -project FitnessTracker.xcodeproj -scheme FitnessTracker \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath ../build/verify CODE_SIGNING_ALLOWED=NO -quiet build); RC=$?
+[ -z "$MADE" ] || rm data/strong_workouts.csv
+echo "build exit: $RC"
+```
+
+Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
+
+## 3. Try the change
+
+```bash
+xcrun simctl list devices | grep -qF "$SIM (" || xcrun simctl create "$SIM" "iPhone 17 Pro"
+xcrun simctl bootstatus "$SIM" -b
+xcrun simctl install "$SIM" build/verify/Build/Products/Debug-iphonesimulator/FitnessTracker.app
+SIMCTL_CHILD_SEED_CSV=1 SIMCTL_CHILD_UITAB=history \
+  xcrun simctl launch --terminate-running-process "$SIM" com.arshaanbhimani.fitnesstracker
+```
+
+Use the changed feature the way a person would. For a bug, repeat the exact steps that used to break it. Tap and type with the iOS Simulator tools if you have them, always passing `$SIM` as the device. Otherwise use the launch hooks, each prefixed `SIMCTL_CHILD_`:
+
+| Hook | Effect |
+|---|---|
+| `SEED_CSV=1` | imports the bundled CSV if the app has no workouts |
+| `UITAB=history\|workout\|exercises\|profile` | opens that tab |
+| `OPEN_WORKOUT=latest`, `EDIT_WORKOUT=latest` | opens or edits the newest workout (with `UITAB=history`) |
+| `OPEN_EXERCISE="Bench Press"` | opens that exercise (with `UITAB=exercises`) |
+| `START_WORKOUT=1` | starts a workout and completes a set (with `UITAB=workout`) |
+| `SHOW_FINISH=1`, `AUTO_FINISH=1` | opens the finish sheet, or finishes the workout |
+| `SKIP_NOTIF=1` | skips the notification prompt, which covers the screen |
+
+If no hook or tool can reach the change, say so in step 5. Don't imply it was tried.
+
+## 4. Look at it
+
+Screenshot every changed screen plus one nearby screen, then open each image and look at it. Check for clipped or overlapping text, wrong numbers and missing states, and compare with `DESIGN.md`. The app is light mode only. On a new simulator an Apple system banner may cover the first shot; take it again.
+
+```bash
+sleep 5; mkdir -p build/verify/shots; xcrun simctl io "$SIM" screenshot build/verify/shots/NAME.png
+```
+
+## 5. Report and clean up
+
+```bash
+xcrun simctl delete "$SIM"
+```
+
+Report briefly: what passed, what failed, what you tried and saw, and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.

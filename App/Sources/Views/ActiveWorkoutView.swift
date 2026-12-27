@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The rest-done chime, shared by the in-app timer and the notification (the
 /// notification only sounds in the background, so the app plays it itself
-/// when the timer finishes on screen). Respects the silent switch.
+/// when the timer finishes in the foreground). Respects the silent switch.
 enum RestChime {
     private static let soundID: SystemSoundID = {
         var id: SystemSoundID = 0
@@ -1039,20 +1039,6 @@ private struct RestPill: View {
                 .padding(.bottom, 10)
                 .background(Theme.ink, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .shadow(color: Theme.ink.opacity(0.35), radius: 14, y: 6)
-                .task(id: rest.endDate) {
-                    let interval = rest.endDate.timeIntervalSinceNow
-                    if interval > 0 {
-                        try? await Task.sleep(for: .seconds(interval))
-                    }
-                    // ±10s restarts this task via the id change; the cancelled
-                    // instance must not tear the pill down on its way out.
-                    if !Task.isCancelled {
-                        // The timer ran out on screen: chime here, since the
-                        // scheduled notification stays silent in-foreground.
-                        RestChime.play()
-                        session.clearRest()
-                    }
-                }
             }
         }
     }
