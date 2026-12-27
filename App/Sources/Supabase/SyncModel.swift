@@ -54,6 +54,11 @@ final class SyncModel {
         // wifi moment at launch can't sign the user out of the UI. Token
         // refresh happens inside the SDK when requests are made.
         if let session = client.auth.currentSession {
+            guard ownerUserId == session.user.id.uuidString else {
+                // The app was closed before sign-in finished.
+                await signOut(scope: .local)
+                return
+            }
             email = session.user.email
             status = .idle
         }
@@ -75,15 +80,18 @@ final class SyncModel {
         status = .idle
         let userId = session.user.id.uuidString
 
+        if ownerUserId == userId {
+            // Same account as before: business as usual.
+            pushSoon()
+            return true
+        }
         guard let db else { return true }
         do {
             let localWorkouts = try await db.read { try WorkoutRecord.fetchCount($0) }
             let serverWorkouts = try await serverWorkoutCount()
+            try Task.checkCancellation()  // the sheet was closed meanwhile
 
             switch (ownerUserId, localWorkouts) {
-            case (userId, _):
-                // Same account as before: business as usual.
-                pushSoon()
             case (.some, _):
                 // Different account owns the local data. That data is theirs
                 // (already in their cloud if they ever synced); this account
@@ -105,13 +113,10 @@ final class SyncModel {
                 return false
             }
         } catch {
-            guard ownerUserId == userId else {
-                // The phone still holds what it held before. Staying signed in
-                // on top of it would mix two accounts' workouts.
-                await signOut(scope: .local)
-                throw RestoreFailure()
-            }
-            setStatusIfSignedIn(.error(friendly(error)))
+            // The phone still holds what it held before. Staying signed in on
+            // top of it would mix two accounts' workouts.
+            await signOut(scope: .local)
+            throw RestoreFailure()
         }
         return true
     }
@@ -141,6 +146,12 @@ final class SyncModel {
             setStatusIfSignedIn(.error(friendly(error)))
             throw RestoreFailure()
         }
+    }
+
+    /// The sheet closed. Without an answer the phone's data has no owner, so
+    /// sign-in isn't finished; signing in again asks again.
+    func abandonDecision() async {
+        if pendingDecision != nil { await signOut(scope: .local) }
     }
 
     struct RestoreFailure: LocalizedError {
@@ -289,8 +300,11 @@ final class SyncModel {
     // MARK: - Restore
 
     private func serverWorkoutCount() async throws -> Int {
-        try await client.from("workout")
-            .select("id", head: true, count: .exact).execute().count ?? 0
+        guard let count = try await client.from("workout")
+            .select("id", head: true, count: .exact).execute().count else {
+            throw URLError(.cannotParseResponse)
+        }
+        return count
     }
 
     /// Downloads this account's cloud state in full, and only then touches
