@@ -50,6 +50,8 @@ Notes:
 
 Thresholds live in one constants file — expect tuning after real gym use.
 
+**PRs (finish screen and History badges):** a completed working set that strictly beats the exercise's best before that workout, on the same axis as its ring: e1RM for weighted sets, reps for bodyweight sets. An exercise's first session counts as a first record. One rule, `PersonalRecord.set(by:…)` in FitnessKit, drives both screens.
+
 ## 4. Strong CSV import
 
 First feature built. A parser for Strong's export format (one row per set) that:

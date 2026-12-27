@@ -33,17 +33,24 @@ public struct ExerciseHistory: Identifiable, Sendable {
 }
 
 public enum Stats {
-    /// Number of exercise PRs (new best e1RM) each workout set, keyed by workout id.
-    /// The first e1RM-bearing session of an exercise counts — it did set the record.
+    /// Number of PRs (see `PersonalRecord`) each workout set, keyed by workout id.
     public static func prCounts(workoutsAscending workouts: [LoadedWorkout]) -> [String: Int] {
-        var best: [String: Double] = [:]
+        var bestE1RM: [String: Double] = [:]
+        var bestReps: [String: Int] = [:]
         var counts: [String: Int] = [:]
         for workout in workouts {
-            for exercise in workout.exercises {
-                guard let sessionBest = exercise.bestE1RM else { continue }
-                if sessionBest > (best[exercise.exerciseId] ?? 0) {
-                    best[exercise.exerciseId] = sessionBest
-                    counts[workout.id, default: 0] += 1
+            // An exercise can appear twice in one workout; score it once.
+            for (id, items) in Dictionary(grouping: workout.exercises, by: \.exerciseId) {
+                let sets = items.flatMap(\.sets).filter { !$0.isWarmup }
+                let records = PersonalRecord.set(by: sets, bestE1RM: bestE1RM[id],
+                                                 bestReps: bestReps[id])
+                if !records.isEmpty { counts[workout.id, default: 0] += records.count }
+
+                if let e1RM = sets.compactMap(\.e1RM).max() {
+                    bestE1RM[id] = max(bestE1RM[id] ?? 0, e1RM)
+                }
+                if let reps = sets.compactMap(\.reps).max() {
+                    bestReps[id] = max(bestReps[id] ?? 0, reps)
                 }
             }
         }
