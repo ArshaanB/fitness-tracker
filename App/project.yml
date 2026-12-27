@@ -42,6 +42,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only standard HTTPS, so TestFlight skips the encryption question.
         ITSAppUsesNonExemptEncryption: false
+        # iOS hands us a copy of an opened CSV; we only read it once.
+        LSSupportsOpeningDocumentsInPlace: false
         # Registered CSV handler: Strong's "Export workouts" share sheet can
         # send the file straight to this app (received via onOpenURL).
         CFBundleDocumentTypes:
@@ -59,7 +61,7 @@ targets:
         DEVELOPMENT_TEAM: XQ3CA646Q5
         MARKETING_VERSION: "1.0"
         # Every TestFlight upload needs a higher build number than the last.
-        CURRENT_PROJECT_VERSION: "2"
+        CURRENT_PROJECT_VERSION: "3"
       configs:
         Release:
           # The real Strong export is a simulator seed (DEBUG only). Never
