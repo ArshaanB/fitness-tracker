@@ -666,14 +666,24 @@ final class WorkoutSessionModel {
     }
 
     private func scheduleRestNotification() {
-        guard let rest else { return }
+        guard rest != nil else { return }
         #if DEBUG
         // Screenshot runs: skip the permission prompt (it covers the UI).
         if ProcessInfo.processInfo.environment["SKIP_NOTIF"] != nil { return }
         #endif
         let center = UNUserNotificationCenter.current()
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
         center.removePendingNotificationRequests(withIdentifiers: ["rest"])
+        // iOS drops requests added before permission is granted, so on the
+        // first rest after install wait for the answer to the prompt.
+        center.requestAuthorization(options: [.alert, .sound]) { @Sendable [weak self] granted, _ in
+            guard granted else { return }
+            Task { @MainActor [weak self] in self?.addRestNotification() }
+        }
+    }
+
+    private func addRestNotification() {
+        // The rest may have been skipped, adjusted or ended in the meantime.
+        guard let rest, rest.endDate > Date() else { return }
         let content = UNMutableNotificationContent()
         content.title = "Rest over"
         content.body = rest.nextText.map { "Up next: \($0)" } ?? "Back to \(rest.exerciseName)"
@@ -687,6 +697,7 @@ final class WorkoutSessionModel {
         content.interruptionLevel = .timeSensitive
         let interval = max(rest.endDate.timeIntervalSinceNow, 1)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
-        center.add(UNNotificationRequest(identifier: "rest", content: content, trigger: trigger))
+        UNUserNotificationCenter.current()
+            .add(UNNotificationRequest(identifier: "rest", content: content, trigger: trigger))
     }
 }
