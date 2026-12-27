@@ -268,33 +268,37 @@ public enum SessionStore {
         }
     }
 
-    /// Drops sets of a finished workout that were added in the history editor
-    /// but never given numbers, and exercises left empty by that. Returns true
-    /// if anything was dropped.
+    /// Drops sets that were added in the history editor but never given
+    /// numbers, then renumbers the rest. An exercise with nothing but blank
+    /// sets keeps its first one: the user added it on purpose, and a run or a
+    /// plank has no weight or reps to type. Returns true if anything changed.
     @discardableResult
     public static func removeUnloggedSets(workoutId: String,
                                           in dbQueue: DatabaseQueue) throws -> Bool {
         try dbQueue.write { db in
-            let itemIds = try String.fetchAll(db, sql: """
-                SELECT DISTINCT workoutItemId FROM workoutSet
-                WHERE completedAt IS NULL AND weight IS NULL AND reps IS NULL
-                  AND seconds IS NULL AND distance IS NULL
-                  AND workoutItemId IN (SELECT wi.id FROM workoutItem wi
-                    JOIN workout w ON w.id = wi.workoutId
-                    WHERE w.id = ? AND w.finishedAt IS NOT NULL)
-                """, arguments: [workoutId])
-            for id in itemIds {
-                try db.execute(sql: """
-                    DELETE FROM workoutSet WHERE workoutItemId = ?
-                      AND completedAt IS NULL AND weight IS NULL AND reps IS NULL
-                      AND seconds IS NULL AND distance IS NULL
-                    """, arguments: [id])
-                try db.execute(sql: """
-                    DELETE FROM workoutItem WHERE id = ?
-                      AND NOT EXISTS (SELECT 1 FROM workoutSet WHERE workoutItemId = workoutItem.id)
-                    """, arguments: [id])
+            guard try WorkoutRecord.fetchOne(db, key: workoutId)?.finishedAt != nil else { return false }
+            var changed = false
+            for item in try WorkoutItemRecord.filter(Column("workoutId") == workoutId).fetchAll(db) {
+                let sets = try WorkoutSetRecord
+                    .filter(Column("workoutItemId") == item.id)
+                    .order(Column("position"))
+                    .fetchAll(db)
+                func isBlank(_ set: WorkoutSetRecord) -> Bool {
+                    set.completedAt == nil && set.weight == nil && set.reps == nil
+                        && set.seconds == nil && set.distance == nil
+                }
+                var kept = sets.filter { !isBlank($0) }
+                if kept.isEmpty { kept = Array(sets.prefix(1)) }
+                guard kept.count < sets.count else { continue }
+                changed = true
+                let keptIds = Set(kept.map(\.id))
+                for set in sets where !keptIds.contains(set.id) { try set.delete(db) }
+                for (index, var set) in kept.enumerated() where set.position != index + 1 {
+                    set.position = index + 1
+                    try set.update(db)
+                }
             }
-            return !itemIds.isEmpty
+            return changed
         }
     }
 

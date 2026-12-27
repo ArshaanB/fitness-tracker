@@ -98,8 +98,18 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(try ExerciseStore.all(from: db).map(\.id) == [created.id])
     }
 
-    /// Adding a never-logged exercise to a past workout and leaving it blank
-    /// must not leave a set, or the exercise, in history.
+    @Test func searchAndDuplicatesIgnoreCurlyApostrophes() throws {
+        let db = try AppDatabase.inMemory()
+        let found = ExerciseChoice.catalog(excluding: []).filter { $0.matches(search: "captain\u{2019}s") }
+        #expect(!found.isEmpty)
+        #expect(throws: ExerciseStore.CreateError.self) {
+            try ExerciseStore.create(name: found[0].name.replacingOccurrences(of: "'", with: "\u{2019}"),
+                                     kind: .bodyweight, in: db)
+        }
+    }
+
+    /// Blank sets added next to logged ones go; an added exercise with nothing
+    /// typed (a run, a plank) stays, once.
     @Test func blankSetsAddedToAPastWorkoutAreDropped() throws {
         let db = try AppDatabase.inMemory()
         let logged = try ExerciseStore.create(name: "Sled Push", kind: .machine, in: db)
@@ -117,10 +127,17 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         let added = WorkoutItemRecord(workoutId: id, exerciseId: blank.id, position: 2)
         try SessionStore.insertItem(added, in: db)
         try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: added.id, position: 1), in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: added.id, position: 2), in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: kept.id, position: 2), in: db)
+        try SessionStore.upsertSet(WorkoutSetRecord(workoutItemId: kept.id, position: 3, weight: 95,
+                                                    reps: 8, completedAt: t0), in: db)
         #expect(try SessionStore.removeUnloggedSets(workoutId: id, in: db))
         let exercises = try #require(try HistoryStore.loadAll(from: db).first).exercises
-        #expect(exercises.map(\.name) == ["Sled Push"])
-        #expect(exercises.first?.sets.count == 1)
+        #expect(exercises.map(\.name) == ["Sled Push", "Sled Pull"])
+        #expect(exercises.first?.sets.map(\.position) == [1, 2])
+        #expect(exercises.first?.sets.map(\.weight) == [90, 95])
+        #expect(exercises.last?.sets.count == 1)
+        #expect(try !SessionStore.removeUnloggedSets(workoutId: id, in: db))
     }
 }
 

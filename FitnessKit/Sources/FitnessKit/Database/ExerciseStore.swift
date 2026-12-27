@@ -50,7 +50,12 @@ public enum ExerciseStore {
     }
 
     static func isSame(_ a: String, _ b: String) -> Bool {
-        a.caseInsensitiveCompare(b) == .orderedSame
+        matchKey(a) == matchKey(b)
+    }
+
+    /// Names compare ignoring case and the curly apostrophe iOS types.
+    static func matchKey(_ name: String) -> String {
+        name.replacingOccurrences(of: "\u{2019}", with: "'").lowercased()
     }
 }
 
@@ -62,6 +67,10 @@ public struct ExerciseChoice: Identifiable, Sendable, Equatable {
     public let sessionCount: Int
     /// Nil for a catalog exercise that has no database row yet.
     public let exerciseId: String?
+
+    public func matches(search: String) -> Bool {
+        search.isEmpty || ExerciseStore.matchKey(name).contains(ExerciseStore.matchKey(search))
+    }
 
     /// The user's own exercises: logged ones in the order given (most recent
     /// first), then any that exist but were never logged, A to Z.
@@ -85,9 +94,9 @@ public struct ExerciseChoice: Identifiable, Sendable, Equatable {
 
     /// Catalog exercises the user doesn't already have.
     public static func catalog(excluding records: [ExerciseRecord]) -> [ExerciseChoice] {
-        let taken = Set(records.map { $0.name.lowercased() })
+        let taken = Set(records.map { ExerciseStore.matchKey($0.name) })
         return ExerciseCatalog.entries
-            .filter { !taken.contains($0.name.lowercased()) }
+            .filter { !taken.contains(ExerciseStore.matchKey($0.name)) }
             .map {
                 ExerciseChoice(id: "catalog:\($0.name)", name: $0.name, kind: $0.kind,
                                sessionCount: 0, exerciseId: nil)

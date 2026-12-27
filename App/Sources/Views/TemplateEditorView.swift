@@ -222,8 +222,7 @@ struct ExercisePickerView: View {
     }
 
     private func matching(_ choices: [ExerciseChoice]) -> [ExerciseChoice] {
-        guard !trimmedSearch.isEmpty else { return choices }
-        return choices.filter { $0.name.localizedCaseInsensitiveContains(trimmedSearch) }
+        choices.filter { $0.matches(search: trimmedSearch) }
     }
 
     var body: some View {

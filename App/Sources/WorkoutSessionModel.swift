@@ -337,6 +337,10 @@ final class WorkoutSessionModel {
         return finishedAt ?? startedAt
     }
 
+    /// Sets added since the history editor opened. Erasing their numbers makes
+    /// them unlogged again; sets that were already in history stay logged.
+    @ObservationIgnored private var addedWhileEditing: Set<String> = []
+
     /// Closes the history editor: saves what is still debounced and drops sets
     /// that never got any numbers. Returns true if that changed the database.
     func finishEditing() -> Bool {
@@ -431,7 +435,7 @@ final class WorkoutSessionModel {
               let s = exercises[e].sets.firstIndex(where: { $0.id == setId }) else { return }
         exercises[e].sets[s].weight = weight
         exercises[e].sets[s].reps = reps
-        if isEditor, !exercises[e].sets[s].completed {
+        if isEditor, !exercises[e].sets[s].completed || addedWhileEditing.contains(setId) {
             exercises[e].sets[s].completedAt = newSetCompletion(weight: weight, reps: reps)
         }
         schedulePersist(setId: setId, itemId: exerciseId)
@@ -461,6 +465,7 @@ final class WorkoutSessionModel {
                              completedAt: newSetCompletion(weight: last?.weight, reps: last?.reps),
                              restSeconds: last?.restSeconds)
         exercises[e].sets.append(set)
+        if isEditor { addedWhileEditing.insert(set.id) }
         persist(set, itemId: exerciseId)
     }
 
@@ -501,6 +506,7 @@ final class WorkoutSessionModel {
                                  weight: prev?.weight, reps: prev?.reps,
                                  completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
             exercises[index].sets.append(set)
+            if isEditor { addedWhileEditing.insert(set.id) }
             persist(set, itemId: item.id)
         }
         expandedExerciseIds.insert(item.id)
@@ -542,6 +548,7 @@ final class WorkoutSessionModel {
                                  weight: prev?.weight, reps: prev?.reps,
                                  completedAt: newSetCompletion(weight: prev?.weight, reps: prev?.reps))
             sets.append(set)
+            if isEditor { addedWhileEditing.insert(set.id) }
             persist(set, itemId: itemId)
         }
         exercises[index] = SessionExercise(id: itemId, exerciseId: exerciseId, name: name,

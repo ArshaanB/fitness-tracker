@@ -23,7 +23,7 @@ public enum StrongImporter {
             var existingIdsIgnoringCase: [String: String] = [:]
             for exercise in try ExerciseRecord.fetchAll(db) {
                 exerciseIds[exercise.name] = exercise.id
-                existingIdsIgnoringCase[exercise.name.lowercased()] = exercise.id
+                existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] = exercise.id
             }
 
             for workout in workouts {
@@ -48,7 +48,7 @@ public enum StrongImporter {
                 for (index, exercise) in workout.exercises.enumerated() {
                     let exerciseId: String
                     if let id = exerciseIds[exercise.name]
-                        ?? existingIdsIgnoringCase[exercise.name.lowercased()] {
+                        ?? existingIdsIgnoringCase[ExerciseStore.matchKey(exercise.name)] {
                         exerciseId = id
                     } else {
                         let record = ExerciseRecord(name: exercise.name,
