@@ -9,6 +9,10 @@ packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
     from: "2.0.0"
+  # The Home Screen widget's design. Pinned, so it changes only on purpose.
+  Widgets:
+    url: https://github.com/ArshaanB/widgets
+    revision: 33e89490ec7d37e2f572dd5d499c3bb3ae3a972e
 # Shared by every target: the widget's version and build number must match the
 # app's.
 settings:
@@ -82,7 +86,8 @@ targets:
     sources:
       - path: Widgets
     dependencies:
-      - package: FitnessKit
+      - package: Widgets
+        product: WeightGymWidget
     entitlements:
       path: FitnessTrackerWidgets.entitlements
       properties:

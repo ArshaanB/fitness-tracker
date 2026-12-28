@@ -44,7 +44,7 @@ In Xcode, set your own team under **Signing & Capabilities** (and change the bun
 |---|---|
 | `FitnessKit/` | Swift package: GRDB/SQLite schema, Strong CSV importer, records/stats/streak math. Fully unit-tested — `cd FitnessKit && swift test`. |
 | `App/` | SwiftUI app (iOS 17+, Swift 6, `@Observable`, Swift Charts). `project.yml` is the source of truth; the `.xcodeproj` is generated. |
-| `App/Widgets/` | Home Screen widget (WidgetKit extension). Reads `widget-snapshot.json` from the App Group, never the database. The full-page size needs Xcode 27. |
+| `App/Widgets/` | Home Screen widget (WidgetKit extension). Its design comes from [ArshaanB/widgets](https://github.com/ArshaanB/widgets), pinned in `project.yml`. Reads `widget-snapshot.json` from the App Group, never the database. The full-page size needs Xcode 27. |
 | `supabase/migrations/` | Postgres schema + row-level security for the (currently disabled) cloud backup. |
 | `PRD.md`, `TECH_DESIGN.md`, `DESIGN.md` | Product requirements, technical design, and the visual design system the app follows. |
 | `docs/` | Code-review reports and README screenshots. |
