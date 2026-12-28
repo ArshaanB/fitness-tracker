@@ -39,6 +39,8 @@ struct WeightGymEntry: TimelineEntry {
     let date: Date
     /// Nil until the app has written the file.
     let snapshot: WidgetSnapshot?
+    /// The file is there but couldn't be read, so "no data" would be wrong.
+    var isUnreadable = false
 }
 
 struct WeightGymProvider: TimelineProvider {
@@ -47,7 +49,11 @@ struct WeightGymProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (WeightGymEntry) -> Void) {
-        completion(WeightGymEntry(date: Date(), snapshot: try? Self.readSnapshot()))
+        do {
+            completion(WeightGymEntry(date: Date(), snapshot: try Self.readSnapshot()))
+        } catch {
+            completion(WeightGymEntry(date: Date(), snapshot: nil, isUnreadable: true))
+        }
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<WeightGymEntry>) -> Void) {
@@ -64,7 +70,7 @@ struct WeightGymProvider: TimelineProvider {
             completion(Timeline(entries: entries, policy: .atEnd))
         } catch {
             // The file can't be read between a restart and the first unlock.
-            completion(Timeline(entries: [WeightGymEntry(date: now, snapshot: nil)],
+            completion(Timeline(entries: [WeightGymEntry(date: now, snapshot: nil, isUnreadable: true)],
                                 policy: .after(now.addingTimeInterval(15 * 60))))
         }
     }
@@ -116,7 +122,7 @@ struct WeightGymView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                Text(empty)
+                Text(entry.isUnreadable ? "Open the app to update" : empty)
                     .font(.body)
                     .foregroundStyle(.tertiary)
                     .multilineTextAlignment(.center)
