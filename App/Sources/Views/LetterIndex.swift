@@ -50,7 +50,8 @@ struct LetterIndex: View {
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .updating($heldHeight) { _, held, _ in held = held ?? room }
-                            .onChanged { select(at: $0.location.y, height: proxy.size.height) })
+                            .onChanged { select(at: $0.location.y, height: proxy.size.height) }
+                            .onEnded { _ in touched = nil })
             }
         }
         .sensoryFeedback(.selection, trigger: touched) { _, new in new != nil }
