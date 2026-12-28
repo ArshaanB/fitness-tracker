@@ -12,7 +12,7 @@ packages:
   # The Home Screen widget's design. Pinned, so it changes only on purpose.
   Widgets:
     url: https://github.com/ArshaanB/widgets
-    revision: 33e89490ec7d37e2f572dd5d499c3bb3ae3a972e
+    revision: 600186d03e53751930818b2e2988fde82da8f6ac
 # Shared by every target: the widget's version and build number must match the
 # app's.
 settings:
