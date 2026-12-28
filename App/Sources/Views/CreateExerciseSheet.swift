@@ -2,19 +2,25 @@ import FitnessKit
 import SwiftUI
 
 /// Names a new exercise and picks its type, which decides what gets logged. Opened from the exercise
-/// picker, prefilled with whatever was being searched for.
+/// picker, prefilled with whatever was being searched for, and from the
+/// Exercises tab.
 struct CreateExerciseSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
-    let onCreate: (ExerciseRecord) -> Void
+    /// The picker lists built-in exercises; the Exercises tab only has the
+    /// ones already used, so there a taken name may be nowhere to be found.
+    private let listShowsBuiltIns: Bool
+    private let onCreate: (ExerciseRecord) -> Void
 
     @State private var name: String
     @State private var kind: ExerciseKind = .barbell
     @State private var errorMessage: String?
     @FocusState private var nameFocused: Bool
 
-    init(initialName: String, onCreate: @escaping (ExerciseRecord) -> Void) {
+    init(initialName: String, listShowsBuiltIns: Bool = true,
+         onCreate: @escaping (ExerciseRecord) -> Void) {
+        self.listShowsBuiltIns = listShowsBuiltIns
         self.onCreate = onCreate
         _name = State(initialValue: initialName)
     }
@@ -83,7 +89,10 @@ struct CreateExerciseSheet: View {
             onCreate(record)
             dismiss()
         } catch ExerciseStore.CreateError.alreadyExists(let existing) {
-            errorMessage = "\(existing) is already in your list. Search for it, or use a different name."
+            let listed = listShowsBuiltIns || model.listedExercises.contains { $0.name == existing }
+            errorMessage = listed
+                ? "\(existing) is already in your list. Search for it, or use a different name."
+                : "\(existing) is built in. Add it to a workout and it will show up in your list."
         } catch {
             errorMessage = "Couldn't save this exercise. Try again."
         }
