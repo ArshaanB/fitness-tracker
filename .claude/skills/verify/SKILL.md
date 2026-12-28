@@ -33,10 +33,13 @@ The build fails without `data/strong_workouts.csv`, although `project.yml` calls
 ```bash
 MADE=; [ -e data/strong_workouts.csv ] || { mkdir -p data; cp .claude/skills/verify/sample_workouts.csv data/strong_workouts.csv; MADE=1; }
 (cd App && xcodegen generate -q && xcodebuild -project FitnessTracker.xcodeproj -scheme FitnessTracker \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath ../build/verify CODE_SIGNING_ALLOWED=NO -quiet build); RC=$?
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath ../build/verify \
+  CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO -quiet build); RC=$?
 [ -z "$MADE" ] || rm data/strong_workouts.csv
 echo "build exit: $RC"
 ```
+
+The signing flags sign locally, without an Apple account. With signing off, the App Group is missing and the widget gets no data.
 
 Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
 

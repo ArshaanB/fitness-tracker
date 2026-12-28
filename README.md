@@ -55,4 +55,4 @@ In Xcode, set your own team under **Signing & Capabilities** (and change the bun
 - **Records are derived, never stored** — editing or deleting history recomputes everything.
 - Sync uses an **outbox fed by SQLite triggers**: any local write is queued automatically, no call-site plumbing.
 - DEBUG builds accept env hooks for automation (`SIMCTL_CHILD_` prefixed via `simctl launch`): `SEED_CSV=1` imports a bundled CSV on first launch, `UITAB=history|workout|exercises|profile` picks the launch tab, `OPEN_EXERCISE="Bench Press (Barbell)"` / `OPEN_WORKOUT=latest` deep-navigate, `START_WORKOUT=1` / `AUTO_FINISH=1` / `SCRUB=edge` drive flows for screenshots.
-- CLI simulator builds: `xcodebuild -project FitnessTracker.xcodeproj -scheme FitnessTracker -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGNING_ALLOWED=NO build`
+- CLI simulator builds: `xcodebuild -project FitnessTracker.xcodeproj -scheme FitnessTracker -destination 'platform=iOS Simulator,name=iPhone 17 Pro' CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO build` (local signing, no Apple account; without it the widget gets no data)
