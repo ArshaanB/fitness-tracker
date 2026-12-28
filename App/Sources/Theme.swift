@@ -45,38 +45,6 @@ extension View {
     func cardStyle() -> some View { modifier(CardStyle()) }
 }
 
-/// Display unit for weights. Storage is ALWAYS pounds; conversion happens at
-/// the display/entry boundary only, so records, rings, and 8 years of history
-/// stay consistent whichever unit is shown.
-enum WeightUnit: String {
-    case lbs
-    case kg
-
-    var label: String { rawValue }
-
-    /// Stored pounds → display value.
-    func display(_ storedLbs: Double) -> Double {
-        self == .kg ? storedLbs * 0.45359237 : storedLbs
-    }
-
-    /// Entered display value → stored pounds.
-    func toStorage(_ displayValue: Double) -> Double {
-        self == .kg ? displayValue / 0.45359237 : displayValue
-    }
-
-    // Distances follow the weight unit: miles with lbs, kilometers with kg.
-    // Storage is always miles.
-    var distanceLabel: String { self == .kg ? "km" : "mi" }
-
-    func displayDistance(_ storedMiles: Double) -> Double {
-        self == .kg ? storedMiles * 1.609344 : storedMiles
-    }
-
-    func toStoredDistance(_ displayValue: Double) -> Double {
-        self == .kg ? displayValue / 1.609344 : displayValue
-    }
-}
-
 @MainActor
 enum Format {
     /// Set by AppModel when settings load or change; every weight the user
@@ -96,8 +64,7 @@ enum Format {
 
     /// Converted display number, trimmed: "185", or "83.9" in kg.
     static func weight(_ storedLbs: Double) -> String {
-        let value = (unit.display(storedLbs) * 10).rounded() / 10
-        return value.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(value)) : String(value)
+        unit.weightText(storedLbs)
     }
 
     /// Whole-number converted weight for stat-style values (e1RM).

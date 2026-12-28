@@ -9,6 +9,16 @@ packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
     from: "2.0.0"
+# Shared by every target: the widget's version and build number must match the
+# app's.
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: XQ3CA646Q5
+    MARKETING_VERSION: "1.0"
+    # Every TestFlight upload needs a higher build number than the last.
+    CURRENT_PROJECT_VERSION: "3"
 targets:
   FitnessTracker:
     type: application
@@ -27,12 +37,15 @@ targets:
       - package: FitnessKit
       - package: Supabase
         product: Supabase
+      - target: FitnessTrackerWidgets
     entitlements:
       path: FitnessTracker.entitlements
       properties:
         # Rest-timer notifications break through Focus/DND (the alert is
         # useless delivered silently to Notification Center mid-workout).
         com.apple.developer.usernotifications.time-sensitive: true
+        # Shares widget-snapshot.json with the widget (WidgetSnapshot.swift).
+        com.apple.security.application-groups: [group.com.arshaanbhimani.fitnesstracker]
     info:
       path: Info.plist
       properties:
@@ -55,15 +68,34 @@ targets:
       base:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         PRODUCT_BUNDLE_IDENTIFIER: com.arshaanbhimani.fitnesstracker
+        # Per target: XcodeGen sets "1,2" on each one, which beats the shared
+        # settings above.
         TARGETED_DEVICE_FAMILY: "1"
-        SWIFT_VERSION: "6.0"
-        CODE_SIGN_STYLE: Automatic
-        DEVELOPMENT_TEAM: XQ3CA646Q5
-        MARKETING_VERSION: "1.0"
-        # Every TestFlight upload needs a higher build number than the last.
-        CURRENT_PROJECT_VERSION: "3"
       configs:
         Release:
           # The real Strong export is a simulator seed (DEBUG only). Never
           # ship it inside a TestFlight or App Store build.
           EXCLUDED_SOURCE_FILE_NAMES: strong_workouts.csv
+  FitnessTrackerWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+    dependencies:
+      - package: FitnessKit
+    entitlements:
+      path: FitnessTrackerWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.arshaanbhimani.fitnesstracker]
+    info:
+      path: FitnessTrackerWidgets-Info.plist
+      properties:
+        CFBundleDisplayName: Fitness Tracker
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.arshaanbhimani.fitnesstracker.widgets
+        TARGETED_DEVICE_FAMILY: "1"

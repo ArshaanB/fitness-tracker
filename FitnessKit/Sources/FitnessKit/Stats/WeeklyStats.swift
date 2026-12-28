@@ -42,6 +42,14 @@ public enum WeeklyStats {
         }
     }
 
+    /// How many of `dates` fall in the calendar week containing `now`.
+    public static func count(_ dates: [Date], inWeekOf now: Date,
+                             calendar: Calendar = .current) -> Int {
+        guard let week = mondayFirst(calendar).dateInterval(of: .weekOfYear, for: now) else { return 0 }
+        // Not DateInterval.contains, which also counts next Monday's midnight.
+        return dates.count { $0 >= week.start && $0 < week.end }
+    }
+
     /// Consecutive completed weeks (strictly before the current week) with
     /// `workoutCount >= goal`, counting backward from the most recent completed
     /// week. The in-progress current week extends the streak by 1 once it has
