@@ -4,6 +4,8 @@ import SwiftUI
 /// letter or sliding a finger over them jumps the list there.
 struct LetterIndex: View {
     let letters: [String]
+    /// Whether a finger is on the letters.
+    @Binding var isTouched: Bool
     let onSelect: (String) -> Void
 
     /// The last letter jumped to by this touch; nil when not touching.
@@ -12,8 +14,8 @@ struct LetterIndex: View {
     /// title, and the letters must not move under the finger. Unlike onEnded,
     /// this also resets when the system interrupts a touch.
     @GestureState private var heldHeight: CGFloat?
-    /// Where VoiceOver's swipe up and down has got to.
-    @State private var spoken = 0
+    /// The last letter jumped to, which VoiceOver's swipe up and down step from.
+    @State private var current: String?
 
     var body: some View {
         GeometryReader { room in
@@ -23,8 +25,10 @@ struct LetterIndex: View {
         }
         .frame(width: 26)
         .onChange(of: heldHeight) { _, held in
+            isTouched = held != nil
             if held == nil { touched = nil }
         }
+        .onDisappear { isTouched = false }
     }
 
     private func column(room: CGFloat) -> some View {
@@ -52,11 +56,14 @@ struct LetterIndex: View {
         .sensoryFeedback(.selection, trigger: touched) { _, new in new != nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Letter index")
-        .accessibilityValue(letters.indices.contains(spoken) ? letters[spoken] : "")
+        .accessibilityValue(current ?? "")
         .accessibilityAdjustableAction { direction in
-            let next = direction == .increment ? spoken + 1 : spoken - 1
+            var next = 0
+            if let current, let index = letters.firstIndex(of: current) {
+                next = direction == .increment ? index + 1 : index - 1
+            }
             guard letters.indices.contains(next) else { return }
-            spoken = next
+            current = letters[next]
             onSelect(letters[next])
         }
     }
@@ -67,6 +74,7 @@ struct LetterIndex: View {
         let letter = letters[min(max(index, 0), letters.count - 1)]
         guard letter != touched else { return }
         touched = letter
+        current = letter
         onSelect(letter)
     }
 }

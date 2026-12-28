@@ -8,6 +8,7 @@ struct ExercisesView: View {
     @State private var path = NavigationPath()
     @State private var searching = false
     @State private var alphabetical = false
+    @State private var touchingIndex = false
     @State private var showCreate = false
     @State private var created: ExerciseRecord?
 
@@ -73,11 +74,14 @@ struct ExercisesView: View {
                     .padding(.trailing, showIndex ? 28 : 14)
                     .padding(.bottom, 24)
                 }
+                // Stops a list still coasting from a flick, which would slide on
+                // past the letter.
+                .scrollDisabled(touchingIndex)
                 // The scroll bar would run through the letters.
                 .scrollIndicators(showIndex ? .hidden : .automatic)
                 .overlay(alignment: .trailing) {
                     if showIndex {
-                        LetterIndex(letters: sections.map(\.letter)) { letter in
+                        LetterIndex(letters: sections.map(\.letter), isTouched: $touchingIndex) { letter in
                             scroller.scrollTo(ListRow.headingId(letter), anchor: .top)
                         }
                         .padding(.top, 8)
