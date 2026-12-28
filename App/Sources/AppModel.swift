@@ -2,6 +2,7 @@ import Foundation
 import FitnessKit
 import GRDB
 import Observation
+import WidgetKit
 
 @MainActor
 @Observable
@@ -82,6 +83,10 @@ final class AppModel {
     /// templates so records, rings, and lists reflect the database.
     func reload() async throws {
         guard let db else { return }
+        // Before the slow part: the phone is often locked right after a
+        // workout is finished, and the widget reads the database's data, not
+        // this model's.
+        publishWidgetSnapshot()
         let writesBefore = exerciseWrites
         let result = try await Task.detached(priority: .userInitiated) {
             try Self.loadEverything(db: db)
@@ -114,6 +119,7 @@ final class AppModel {
         try? SettingsStore.setWeeklyGoal(goal, in: db)
         weeklyGoal = max(1, min(goal, 7))
         currentStreak = WeeklyStats.currentStreak(workoutsAscending: workoutsAscending, goal: weeklyGoal)
+        publishWidgetSnapshot()
     }
 
     func setUnit(_ newUnit: WeightUnit) {
@@ -130,6 +136,7 @@ final class AppModel {
         guard let db else { return }
         try? BodyWeightStore.log(weight: weight, in: db)
         bodyWeights = (try? BodyWeightStore.all(from: db)) ?? bodyWeights
+        publishWidgetSnapshot()
     }
 
     /// Deletes a logged workout and everything in it (items, sets), then
@@ -144,6 +151,31 @@ final class AppModel {
         guard let db else { return }
         try? BodyWeightStore.delete(id: id, in: db)
         bodyWeights.removeAll { $0.id == id }
+        publishWidgetSnapshot()
+    }
+
+    // MARK: - Home Screen widget
+
+    /// Nil when the build isn't signed with the App Group; the app then works
+    /// as usual and the widget stays empty.
+    @ObservationIgnored private let widgetSnapshotWriter = WidgetSnapshot.sharedFileURL
+        .map(WidgetSnapshotWriter.init)
+
+    /// Hands the widget the latest data, in the background. A failure only
+    /// leaves the widget out of date; logging never waits for it.
+    private func publishWidgetSnapshot() {
+        guard let db, let widgetSnapshotWriter else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                if try await widgetSnapshotWriter.write(from: db) {
+                    WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+                }
+            } catch {
+                #if DEBUG
+                print("[widget] snapshot failed: \(error)")
+                #endif
+            }
+        }
     }
 
     /// Imports a Strong CSV chosen in the file picker. Idempotent — re-importing
