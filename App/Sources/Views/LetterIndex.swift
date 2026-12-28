@@ -6,12 +6,28 @@ struct LetterIndex: View {
     let letters: [String]
     let onSelect: (String) -> Void
 
-    /// The letter under the finger; nil when not touching.
+    /// The last letter jumped to by this touch; nil when not touching.
     @State private var touched: String?
+    /// The room there was when the touch began. The first jump shrinks the
+    /// title, and the letters must not move under the finger. Unlike onEnded,
+    /// this also resets when the system interrupts a touch.
+    @GestureState private var heldHeight: CGFloat?
     /// Where VoiceOver's swipe up and down has got to.
     @State private var spoken = 0
 
     var body: some View {
+        GeometryReader { room in
+            column(room: room.size.height)
+                .frame(height: heldHeight ?? room.size.height)
+                .frame(height: room.size.height, alignment: .bottom)
+        }
+        .frame(width: 26)
+        .onChange(of: heldHeight) { _, held in
+            if held == nil { touched = nil }
+        }
+    }
+
+    private func column(room: CGFloat) -> some View {
         VStack(spacing: 0) {
             ForEach(letters, id: \.self) { letter in
                 Text(letter)
@@ -29,8 +45,8 @@ struct LetterIndex: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onChanged { select(at: $0.location.y, height: proxy.size.height) }
-                            .onEnded { _ in touched = nil })
+                            .updating($heldHeight) { _, held, _ in held = held ?? room }
+                            .onChanged { select(at: $0.location.y, height: proxy.size.height) })
             }
         }
         .sensoryFeedback(.selection, trigger: touched) { _, new in new != nil }

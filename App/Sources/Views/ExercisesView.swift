@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ExercisesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(WorkoutSessionModel.self) private var session
     @State private var search = ""
     @State private var path = NavigationPath()
     @State private var searching = false
@@ -79,7 +80,9 @@ struct ExercisesView: View {
                         LetterIndex(letters: sections.map(\.letter)) { letter in
                             scroller.scrollTo(ListRow.headingId(letter), anchor: .top)
                         }
-                        .padding(.vertical, 8)
+                        .padding(.top, 8)
+                        // Clear of the bar for a minimized workout.
+                        .padding(.bottom, session.isActive && !session.isPresented ? 64 : 8)
                     }
                 }
             }
