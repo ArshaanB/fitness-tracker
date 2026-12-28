@@ -3,64 +3,102 @@ import SwiftUI
 
 struct ExercisesView: View {
     @Environment(AppModel.self) private var model
+    @Environment(WorkoutSessionModel.self) private var session
     @State private var search = ""
     @State private var path = NavigationPath()
+    @State private var searching = false
     @State private var alphabetical = false
+    @State private var touchingIndex = false
+    @State private var showCreate = false
+    @State private var created: ExerciseRecord?
 
     private var filtered: [ExerciseHistory] {
-        var list = model.listedExercises  // already sorted by recency
-        if alphabetical {
-            list.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-        }
+        let list = model.listedExercises  // already sorted by recency
         guard !search.isEmpty else { return list }
         return list.filter { $0.name.localizedCaseInsensitiveContains(search) }
     }
 
     var body: some View {
+        let sections = alphabetical ? ExerciseSection.alphabetical(filtered) : []
+        let rows = alphabetical ? ListRow.rows(for: sections) : filtered.map(ListRow.exercise)
+        // The keyboard leaves no room for the letters, and results are short.
+        let showIndex = sections.count > 1 && !searching && search.isEmpty
+
         NavigationStack(path: $path) {
-            ScrollView {
-                switch model.state {
-                case .loading:
-                    ProgressView("Loading…")
-                        .padding(.top, 120)
-                case .failed(let message):
-                    Text(message)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.inkSecondary)
-                        .padding(.top, 120)
-                        .padding(.horizontal, 30)
-                case .ready where model.listedExercises.isEmpty:
-                    VStack(spacing: 8) {
-                        Image(systemName: "list.bullet")
-                            .font(.title)
-                            .foregroundStyle(Theme.inkTertiary)
-                        Text("No exercises yet")
-                            .font(.headline)
-                            .foregroundStyle(Theme.ink)
-                        Text("Exercises appear here once you create one or log it in a workout, or after a Strong CSV import from Profile.")
+            ScrollViewReader { scroller in
+                ScrollView {
+                    switch model.state {
+                    case .loading:
+                        ProgressView("Loading…")
+                            .padding(.top, 120)
+                    case .failed(let message):
+                        Text(message)
                             .font(.footnote)
                             .foregroundStyle(Theme.inkSecondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 280)
-                    }
-                    .padding(.top, 120)
-                case .ready:
-                    EmptyView()
-                }
-                LazyVStack(spacing: 8) {
-                    ForEach(filtered) { exercise in
-                        NavigationLink(value: ExerciseRoute(exercise: exercise)) {
-                            ExerciseRow(exercise: exercise)
+                            .padding(.top, 120)
+                            .padding(.horizontal, 30)
+                    case .ready where model.listedExercises.isEmpty:
+                        VStack(spacing: 8) {
+                            Image(systemName: "list.bullet")
+                                .font(.title)
+                                .foregroundStyle(Theme.inkTertiary)
+                            Text("No exercises yet")
+                                .font(.headline)
+                                .foregroundStyle(Theme.ink)
+                            Text("Exercises appear here once you create one or log it in a workout, or after a Strong CSV import from Profile.")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.inkSecondary)
+                                .multilineTextAlignment(.center)
+                                .frame(maxWidth: 280)
                         }
-                        .buttonStyle(.plain)
+                        .padding(.top, 120)
+                    case .ready:
+                        EmptyView()
+                    }
+                    LazyVStack(spacing: 8) {
+                        // One flat list, headings included: scrolling to a letter
+                        // that isn't on screen yet only works for direct rows.
+                        ForEach(rows) { row in
+                            switch row {
+                            case .heading(let letter):
+                                LetterHeading(letter: letter)
+                            case .exercise(let exercise):
+                                NavigationLink(value: ExerciseRoute(exercise: exercise)) {
+                                    ExerciseRow(exercise: exercise)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.leading, 14)
+                    .padding(.trailing, showIndex ? 28 : 14)
+                    .padding(.bottom, 24)
+                }
+                // Stops a list still coasting from a flick, which would slide on
+                // past the letter.
+                .scrollDisabled(touchingIndex)
+                // The scroll bar would run through the letters.
+                .scrollIndicators(showIndex ? .hidden : .automatic)
+                .overlay(alignment: .trailing) {
+                    if showIndex {
+                        LetterIndex(letters: sections.map(\.letter), isTouched: $touchingIndex) { letter in
+                            scroller.scrollTo(ListRow.headingId(letter), anchor: .top)
+                        }
+                        .padding(.top, 8)
+                        // Clear of the bar for a minimized workout.
+                        .padding(.bottom, session.isActive && !session.isPresented ? 64 : 8)
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 24)
             }
             .appBackground()
             .navigationTitle("Exercises")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("New") { showCreate = true }
+                        .tint(Theme.accent)
+                        .disabled(!model.isReady)
+                        .accessibilityLabel("New exercise")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         withAnimation(.snappy) { alphabetical.toggle() }
@@ -77,7 +115,12 @@ struct ExercisesView: View {
                     }
                 }
             }
-            .searchable(text: $search, prompt: "Search exercises")
+            .searchable(text: $search, isPresented: $searching, prompt: "Search exercises")
+            // Opens the new exercise's page, since the Recent order puts one
+            // that was never logged at the very end. Waits for the sheet to go.
+            .sheet(isPresented: $showCreate, onDismiss: openCreated) {
+                CreateExerciseSheet(initialName: "", listShowsBuiltIns: false) { created = $0 }
+            }
             .navigationDestination(for: ExerciseRoute.self) { route in
                 ExerciseDetailView(exercise: route.exercise, canEdit: true)
             }
@@ -99,6 +142,45 @@ struct ExercisesView: View {
             }
             #endif
         }
+    }
+
+    private func openCreated() {
+        guard let record = created else { return }
+        created = nil
+        path.append(ExerciseRoute(exercise: ExerciseHistory(unlogged: record)))
+    }
+}
+
+/// A row of the list: an exercise, or in A to Z order a letter above its own.
+private enum ListRow: Identifiable {
+    case heading(String)
+    case exercise(ExerciseHistory)
+
+    var id: String {
+        switch self {
+        case .heading(let letter): Self.headingId(letter)
+        case .exercise(let exercise): exercise.id
+        }
+    }
+
+    static func headingId(_ letter: String) -> String { "heading:\(letter)" }
+
+    static func rows(for sections: [ExerciseSection]) -> [ListRow] {
+        sections.flatMap { [.heading($0.letter)] + $0.exercises.map(ListRow.exercise) }
+    }
+}
+
+private struct LetterHeading: View {
+    let letter: String
+
+    var body: some View {
+        Text(letter)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Theme.inkSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.top, 8)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 
