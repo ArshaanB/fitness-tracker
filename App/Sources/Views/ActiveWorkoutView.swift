@@ -284,7 +284,10 @@ struct ActiveWorkoutView: View {
                             RestChip(rest: rest, showsWord: false)
                         }
                     } else {
-                        ElapsedChip(since: session.startedAt)
+                        ViewThatFits(in: .horizontal) {
+                            ElapsedChip(since: session.startedAt)
+                            ElapsedChip(since: session.startedAt, compact: true)
+                        }
                     }
                 }
             }
