@@ -48,7 +48,7 @@ The live in-gym experience. Everything else in the app exists to serve this scre
   - **Yellow** — solid working weight, not pushing bounds.
   - **Green** — approaching your PR.
   - **Rainbow** — PR-breaking territory.
-- The ring's baseline is **best-ever estimated 1RM** for the exercise, so 5×225 can score higher than 1×245. A set whose estimated 1RM exceeds the historical best earns the rainbow state.
+- The ring's baseline is **best-ever estimated 1RM** for the exercise, so 5×225 can score higher than 1×245. The set that raises the historical best earns the rainbow state; a tie stays green. A workout's PR count is its number of rainbow sets.
 - Supported exercise types: barbell/dumbbell (weight × reps), machine/cable (weight × reps), bodyweight (reps, with optional added weight), cardio (distance and time), and timed (time only, like a plank). Cardio sets get their own ring and records but stay out of the session's overall ring.
 - Units: lbs only in v1.
 

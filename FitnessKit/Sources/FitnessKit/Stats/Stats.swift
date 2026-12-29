@@ -9,6 +9,8 @@ public struct ExerciseHistory: Identifiable, Sendable {
         public let bests: ExerciseBests
         public let volume: Double
         public let heaviest: Double?
+        /// Whether one of these sets holds a PR this workout set.
+        public let setRecord: Bool
     }
 
     public let id: String  // exercise id
@@ -48,24 +50,58 @@ extension ExerciseHistory {
     }
 }
 
+/// What one workout did for the records.
+public struct WorkoutRecords: Equatable, Sendable {
+    /// The sets that hold a PR (see `PersonalRecord`), at most one per PR.
+    public var setIds: Set<String> = []
+    /// The bests that stood before the workout, for the exercises in it.
+    public var bestsBefore: [String: ExerciseBests] = [:]
+
+    public init() {}
+
+    public var prCount: Int { setIds.count }
+}
+
 public enum Stats {
-    /// Number of PRs (see `PersonalRecord`) each workout set, keyed by workout id.
-    public static func prCounts(workoutsAscending workouts: [LoadedWorkout]) -> [String: Int] {
+    /// The PRs each workout set, keyed by workout id. The one source for PR
+    /// counts and rainbow rings in history, so the two always agree.
+    public static func records(workoutsAscending workouts: [LoadedWorkout]) -> [String: WorkoutRecords] {
         var bests: [String: ExerciseBests] = [:]
-        var counts: [String: Int] = [:]
+        var result: [String: WorkoutRecords] = [:]
         for workout in workouts {
+            var records = WorkoutRecords()
             // An exercise can appear twice in one workout; score it once.
             for (id, items) in Dictionary(grouping: workout.exercises, by: \.exerciseId) {
                 let sets = items.flatMap(\.sets)
-                let records = PersonalRecord.set(by: sets, over: bests[id] ?? ExerciseBests())
-                if !records.isEmpty { counts[workout.id, default: 0] += records.count }
+                let before = bests[id] ?? ExerciseBests()
+                records.bestsBefore[id] = before
+                records.setIds.formUnion(PersonalRecord.held(by: sets, over: before).map(\.setId))
                 bests[id, default: ExerciseBests()].merge(ExerciseBests(of: sets))
             }
+            result[workout.id] = records
         }
-        return counts
+        return result
     }
 
-    public static func exerciseHistories(workoutsAscending workouts: [LoadedWorkout]) -> [ExerciseHistory] {
+    /// The bests that stood before a workout that started at `date`, for every
+    /// exercise. The workout itself is left out, wherever it is in history.
+    public static func bests(before date: Date, excluding workoutId: String,
+                             workoutsAscending workouts: [LoadedWorkout]) -> [String: ExerciseBests] {
+        // At its own date, history's order decides between equal start times.
+        let index = workouts.firstIndex { $0.id == workoutId && $0.startedAt == date }
+        let earlier = index.map { workouts[..<$0] }
+            ?? workouts.filter { $0.id != workoutId && $0.startedAt < date }[...]
+        var bests: [String: ExerciseBests] = [:]
+        for exercise in earlier.flatMap(\.exercises) {
+            bests[exercise.exerciseId, default: ExerciseBests()].merge(exercise.bests)
+        }
+        return bests
+    }
+
+    /// Pass `records(workoutsAscending:)` of the same workouts if already computed.
+    public static func exerciseHistories(workoutsAscending workouts: [LoadedWorkout],
+                                         records: [String: WorkoutRecords]? = nil) -> [ExerciseHistory] {
+        let records = records ?? Self.records(workoutsAscending: workouts)
         struct Builder {
             var name: String
             var kind: ExerciseKind
@@ -75,6 +111,7 @@ public enum Stats {
         var order: [String] = []
 
         for workout in workouts {
+            let recordSetIds = records[workout.id]?.setIds ?? []
             for exercise in workout.exercises {
                 if builders[exercise.exerciseId] == nil {
                     builders[exercise.exerciseId] = Builder(name: exercise.name, kind: exercise.kind)
@@ -88,7 +125,8 @@ public enum Stats {
                                             sets: exercise.sets,
                                             bests: exercise.bests,
                                             volume: volume,
-                                            heaviest: workingSets.compactMap(\.weight).max()))
+                                            heaviest: workingSets.compactMap(\.weight).max(),
+                                            setRecord: exercise.sets.contains { recordSetIds.contains($0.id) }))
             }
         }
 

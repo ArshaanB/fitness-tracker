@@ -41,8 +41,10 @@ struct WorkoutEditorSheet: View {
             guard case .loading = state, let db = model.db else { return }
             editor.configure(db: db)
             let loaded = editor.loadForEditing(workoutId: workoutId,
-                                               bests: model.bestsByExerciseId,
+                                               bests: [:],
                                                exercises: model.exerciseRecordsById)
+            // Needs the workout's saved date, so only once it is loaded.
+            editor.setBests(model.bests(for: editor))
             state = loaded ? .ready : .missing
             #if DEBUG
             // Scripted end-to-end test: SIMCTL_CHILD_EDIT_TEST=1 exercises

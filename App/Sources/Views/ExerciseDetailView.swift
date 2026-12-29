@@ -141,7 +141,7 @@ struct ExerciseDetailView: View {
                 }
                 Spacer()
                 if exercise.leadingAxis != nil {
-                    IntensityRing(ratio: 1, size: 44)
+                    IntensityRing(ratio: 1, size: 44, isRecord: true)
                 }
             }
             .padding(14)
@@ -195,7 +195,8 @@ private struct SessionRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            IntensityRing(ratio: bests.ratio(of: session.bests, kind: kind), size: 26)
+            IntensityRing(ratio: bests.ratio(of: session.bests, kind: kind), size: 26,
+                          isRecord: session.setRecord)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.date.formatted(.dateTime.weekday(.wide).month().day()))
                     .font(.subheadline.weight(.semibold))

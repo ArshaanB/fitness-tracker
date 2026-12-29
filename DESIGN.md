@@ -23,7 +23,7 @@
 | ring-low | `#FF453A` | Ring < 70% of best e1RM |
 | ring-mid | `#FFB020` | Ring 70–90% |
 | ring-high | `#2DBE5F` | Ring 90–100%; also completed-set green |
-| ring-pr | rainbow conic | Ring ≥ 100% — animated (respects reduced motion) |
+| ring-pr | rainbow conic | A set that holds a PR; a tie stays full green — animated (respects reduced motion) |
 
 ## Signature element: the intensity ring
 

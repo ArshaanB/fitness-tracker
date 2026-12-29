@@ -28,7 +28,7 @@ final class AppModel {
     }
 
     private(set) var monthSections: [MonthSection] = []
-    private(set) var prCounts: [String: Int] = [:]
+    private(set) var recordsByWorkoutId: [String: WorkoutRecords] = [:]
     private(set) var exercises: [ExerciseHistory] = []  // sorted by last done, most recent first
     private(set) var bestsByExerciseId: [String: ExerciseBests] = [:]
     /// Every exercise in the database, logged or not. Includes deleted ones
@@ -92,7 +92,7 @@ final class AppModel {
             try Self.loadEverything(db: db)
         }.value
         monthSections = result.sections
-        prCounts = result.prCounts
+        recordsByWorkoutId = result.records
         exercises = result.exercises
         bestsByExerciseId = result.bests
         // An exercise changed while this load ran isn't right in its result.
@@ -112,6 +112,13 @@ final class AppModel {
                                                   goal: result.weeklyGoal)
         weeklyAverage = WeeklyStats.averagePerWeek(workoutsAscending: result.workoutsAscending, weeks: 12)
         state = .ready
+    }
+
+    /// The records a session has to beat: all of them when it is live, the ones
+    /// that stood before it when it is a past workout being edited.
+    func bests(for session: WorkoutSessionModel) -> [String: ExerciseBests] {
+        guard session.isEditor, let id = session.workoutId else { return bestsByExerciseId }
+        return Stats.bests(before: session.startedAt, excluding: id, workoutsAscending: workoutsAscending)
     }
 
     func setWeeklyGoal(_ goal: Int) {
@@ -343,7 +350,7 @@ final class AppModel {
 
     private struct Loaded: Sendable {
         let sections: [MonthSection]
-        let prCounts: [String: Int]
+        let records: [String: WorkoutRecords]
         let exercises: [ExerciseHistory]
         let bests: [String: ExerciseBests]
         let exerciseRecords: [ExerciseRecord]
@@ -358,8 +365,8 @@ final class AppModel {
     private nonisolated static func loadEverything(db: DatabaseQueue) throws -> Loaded {
         let workouts = try HistoryStore.loadAll(from: db)  // ascending, finished + active
             .filter { $0.finishedAt != nil }
-        let prCounts = Stats.prCounts(workoutsAscending: workouts)
-        let histories = Stats.exerciseHistories(workoutsAscending: workouts)
+        let records = Stats.records(workoutsAscending: workouts)
+        let histories = Stats.exerciseHistories(workoutsAscending: workouts, records: records)
             .sorted { ($0.lastDone ?? .distantPast) > ($1.lastDone ?? .distantPast) }
         let bests = Dictionary(uniqueKeysWithValues: histories.map { ($0.id, $0.bests) })
 
@@ -406,7 +413,7 @@ final class AppModel {
         flushMonth()
 
         let settings = try SettingsStore.load(from: db)
-        return Loaded(sections: sections, prCounts: prCounts,
+        return Loaded(sections: sections, records: records,
                       exercises: histories, bests: bests,
                       exerciseRecords: try ExerciseStore.all(from: db), lastRest: lastRest,
                       templates: try TemplateStore.loadAll(from: db),
