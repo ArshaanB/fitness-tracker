@@ -276,7 +276,12 @@ struct ActiveWorkoutView: View {
                                 ElapsedChip(since: session.startedAt)
                                 RestChip(rest: rest, showsWord: false)
                             }
+                            HStack(spacing: 6) {
+                                ElapsedChip(since: session.startedAt, showsDot: false)
+                                RestChip(rest: rest, showsWord: false)
+                            }
                             RestChip(rest: rest, showsWord: true)
+                            RestChip(rest: rest, showsWord: false)
                         }
                     } else {
                         ElapsedChip(since: session.startedAt)
@@ -365,12 +370,15 @@ struct ActiveWorkoutView: View {
 
 struct ElapsedChip: View {
     let since: Date
+    var showsDot = true
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = Int(context.date.timeIntervalSince(since))
             HStack(spacing: 5) {
-                Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                if showsDot {
+                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                }
                 Text(Format.duration(max(elapsed, 0)))
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
@@ -397,6 +405,7 @@ private struct RestChip: View {
                 Text((showsWord ? "Rest " : "") + Format.duration(remaining))
                     .monospacedDigit()
                     .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.white)
