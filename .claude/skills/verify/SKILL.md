@@ -102,8 +102,10 @@ Delete the simulator even if the run failed or is being paused or abandoned:
 xcrun simctl delete "$SIM"
 ```
 
-**Everything passed and there is no valid P0 or P1:** open a pull request if there isn't one, and merge it without waiting for Arshaan. Then tell Arshaan which PR it was and what was merged. If part of the change couldn't be tried, say so in that message.
+Only count P0s and P1s this change caused, and leave out any Arshaan has already accepted. A step that couldn't be run, or a visible change that couldn't be tried, counts as a failed check. Steps skipped under the rule at the top don't.
+
+**Everything passed and there is no valid P0 or P1:** open a pull request if there isn't one, and merge it without waiting for Arshaan. First check that everything is pushed, that the PR's latest commit is the one you checked, and that it includes the latest `main`. If `main` has moved, merge it in and start again from step 1. Afterwards, tell Arshaan which PR it was and what was merged.
 
 **A check failed, or there is a valid P0 or P1:** don't merge. Explain each one in plain words and let Arshaan confirm which to fix. Fix those, start again from step 1, and merge the original PR with the fixes.
 
-Report briefly: what passed, what failed, what you tried and saw, the valid P0 and P1 review findings (or that there were none), and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
+Report briefly: what passed, what failed, what you tried and saw, the valid P0 and P1 review findings (or that there were none), any smaller valid ones in a line each, and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
