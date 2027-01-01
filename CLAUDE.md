@@ -23,3 +23,9 @@ Several sessions share this Mac, and it slows to a crawl when each one keeps a s
 - Pass `-parallel-testing-enabled NO` to `xcodebuild test`, which can otherwise boot extra copies of the simulator.
 - Shut your simulator down as soon as you stop using it, including while you fix code, run a review or wait for an answer. Delete it when the work is done, paused or abandoned.
 - Only shut down or delete simulators you created. If another one looks left over, tell me its name and ask.
+
+## iOS deployments
+
+- after a PR that changes the app is merged, upload a new TestFlight build without waiting for me
+- if several PRs are about to merge, wait and upload one build with all of them
+- first check the build on a copy of my latest backup. If any data is lost or changed, stop and report
