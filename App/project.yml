@@ -22,7 +22,7 @@ settings:
     DEVELOPMENT_TEAM: XQ3CA646Q5
     MARKETING_VERSION: "1.0"
     # Every TestFlight upload needs a higher build number than the last.
-    CURRENT_PROJECT_VERSION: "4"
+    CURRENT_PROJECT_VERSION: "5"
 targets:
   FitnessTracker:
     type: application
