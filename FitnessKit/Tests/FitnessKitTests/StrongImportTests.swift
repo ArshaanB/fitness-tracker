@@ -32,8 +32,7 @@ import Testing
 @Suite struct StrengthTests {
     @Test func epley() {
         #expect(Strength.estimatedOneRepMax(weight: 225, reps: 8) == 285)
-        let single: Double = 245 * (1 + 1.0 / 30)
-        #expect(Strength.estimatedOneRepMax(weight: 245, reps: 1) == single)
+        #expect(Strength.estimatedOneRepMax(weight: 245, reps: 1) == 253.166667)
         #expect(Strength.estimatedOneRepMax(weight: 0, reps: 8) == nil)
         #expect(Strength.estimatedOneRepMax(weight: 100, reps: 0) == nil)
     }

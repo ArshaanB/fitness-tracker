@@ -92,7 +92,7 @@ struct ExerciseChartCard: View {
     private func format(_ value: Double) -> String {
         // Values arrive already converted to the display unit.
         switch metric {
-        case .e1rm: "\(Int(value)) \(Format.unitLabel)"
+        case .e1rm: "\(Int(value.rounded())) \(Format.unitLabel)"
         case .volume: value >= 10_000 ? String(format: "%.1fk \(Format.unitLabel)", value / 1000)
                                       : "\(Int(value)) \(Format.unitLabel)"
         case .reps: "\(Int(value)) reps"
