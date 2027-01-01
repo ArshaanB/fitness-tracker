@@ -90,7 +90,7 @@ xcrun simctl shutdown "$SIM"
 
 ## 5. Code review
 
-Run the `code-review` skill with `high` as its argument, on this change only. Handle the findings as the "Code review" section of `CLAUDE.md` says. That skill doesn't rate findings P0 or P1, so rate them yourself: P0 is a crash, lost or wrong workout data, or an unusable app; P1 is a feature that doesn't work properly in normal use.
+Run the `code-review` skill with `high` as its argument, on this change only. Check whether each finding is valid. That skill doesn't rate findings P0 or P1, so rate the valid ones yourself: P0 is a crash, lost or wrong workout data, or an unusable app; P1 is a feature that doesn't work properly in normal use.
 
 Don't fix them yet. Step 6 says what to do with them.
 
