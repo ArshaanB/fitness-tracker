@@ -35,6 +35,8 @@ struct ActiveWorkoutView: View {
     @State private var showDiscardConfirm = false
     @State private var showStalePrompt = false
     @State private var historyExercise: ExerciseHistory?
+    /// The keyboard covers the rest card, so the countdown moves to the header.
+    @State private var keyboardUp = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -95,7 +97,7 @@ struct ActiveWorkoutView: View {
         }
         .appBackground()
         .overlay(alignment: .bottom) {
-            if session.rest != nil {
+            if session.rest != nil, !keyboardUp {
                 RestPill()
                     .padding(.horizontal, 16)
                     .padding(.bottom, 16)
@@ -106,6 +108,16 @@ struct ActiveWorkoutView: View {
             }
         }
         .animation(.spring(duration: 0.35), value: session.rest?.endDate)
+        .animation(.spring(duration: 0.35), value: keyboardUp)
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            // With a hardware keyboard only a thin bar shows, if anything, and
+            // the card stays in view.
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            keyboardUp = UIScreen.main.bounds.maxY - frame.minY > 120
+        }
+        .onReceive(NotificationCenter.default.publisher(
+            for: UIResponder.keyboardWillHideNotification)) { _ in keyboardUp = false }
         .sheet(isPresented: $showFinish) { FinishSheet(dismissWorkout: { session.isPresented = false }) }
         .sheet(item: $historyExercise) { exercise in
             NavigationStack {
@@ -252,7 +264,31 @@ struct ActiveWorkoutView: View {
                         .foregroundStyle(Theme.ink)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    ElapsedChip(since: session.startedAt)
+                    if keyboardUp, let rest = session.rest {
+                        // The widest version that fits: narrow phones and
+                        // workouts over an hour leave less room.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 6) {
+                                ElapsedChip(since: session.startedAt)
+                                RestChip(rest: rest, showsWord: true)
+                            }
+                            HStack(spacing: 6) {
+                                ElapsedChip(since: session.startedAt)
+                                RestChip(rest: rest, showsWord: false)
+                            }
+                            HStack(spacing: 4) {
+                                ElapsedChip(since: session.startedAt, compact: true)
+                                RestChip(rest: rest, showsWord: false)
+                            }
+                            RestChip(rest: rest, showsWord: true)
+                            RestChip(rest: rest, showsWord: false)
+                        }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            ElapsedChip(since: session.startedAt)
+                            ElapsedChip(since: session.startedAt, compact: true)
+                        }
+                    }
                 }
             }
             Spacer()
@@ -302,6 +338,7 @@ struct ActiveWorkoutView: View {
             }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
+                .fixedSize()
                 .padding(.horizontal, 18)
                 .padding(.vertical, 9)
                 .background(Theme.accent, in: Capsule())
@@ -336,20 +373,54 @@ struct ActiveWorkoutView: View {
 
 struct ElapsedChip: View {
     let since: Date
+    /// No dot and tighter padding, to fit beside the rest countdown.
+    var compact = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let elapsed = Int(context.date.timeIntervalSince(since))
             HStack(spacing: 5) {
-                Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                if !compact {
+                    Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                }
                 Text(Format.duration(max(elapsed, 0)))
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
             .foregroundStyle(Theme.accent)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, compact ? 7 : 10)
             .padding(.vertical, 3)
             .background(Theme.accent.opacity(0.09), in: Capsule())
+        }
+    }
+}
+
+/// The rest countdown beside the elapsed time while the keyboard is up. Solid
+/// with a timer icon, like the minimized bar's, so the two times don't look alike.
+private struct RestChip: View {
+    let rest: WorkoutSessionModel.RestState
+    let showsWord: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
+            let remaining = max(0, Int(rest.endDate.timeIntervalSince(context.date).rounded()))
+            HStack(spacing: 4) {
+                Image(systemName: "timer")
+                Text((showsWord ? "Rest " : "") + Format.duration(remaining))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Theme.accent, in: Capsule())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rest time left")
+            .accessibilityValue(Format.duration(remaining))
         }
     }
 }
