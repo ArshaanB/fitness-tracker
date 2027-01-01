@@ -46,6 +46,24 @@ private func day(_ index: Int) -> Date { Date(timeIntervalSince1970: Double(inde
         #expect(records( [set(90, 10)], over: ExerciseBests(e1RM: 120, reps: 10)).isEmpty)
     }
 
+    /// Both sets of each pair have the same estimated 1RM on paper, but not in
+    /// plain floating-point math.
+    @Test(arguments: [WeightUnit.lbs, .kg], [[(35.0, 10), (40.0, 5)], [(70, 10), (80, 5)]])
+    func exactTiesAreNotRecordsInEitherOrder(unit: WeightUnit, pair: [(Double, Int)]) {
+        let sets = pair.map { set(unit.toStorage($0.0), $0.1) }
+        #expect(records([sets[0]], over: ExerciseBests(of: [sets[1]])).isEmpty)
+        #expect(records([sets[1]], over: ExerciseBests(of: [sets[0]])).isEmpty)
+        // Within one workout the first of them holds the record.
+        #expect(PersonalRecord.held(by: sets, over: ExerciseBests()).map(\.setId) == [sets[0].id])
+        #expect(PersonalRecord.held(by: sets.reversed(), over: ExerciseBests()).map(\.setId) == [sets[1].id])
+    }
+
+    @Test func theSmallestRealStepUpIsStillARecord() {
+        #expect(records([set(100.25, 5)], over: ExerciseBests(of: [set(100, 5)])).count == 1)
+        let kg = WeightUnit.kg
+        #expect(records([set(kg.toStorage(50.1), 5)], over: ExerciseBests(of: [set(kg.toStorage(50), 5)])).count == 1)
+    }
+
     @Test func weightedSetsCompeteOnE1RMNotReps() {
         // 30 light reps: more reps than ever, but a lower e1RM. Ring isn't rainbow.
         #expect(records( [set(45, 30)], over: ExerciseBests(e1RM: 200, reps: 10)).isEmpty)
