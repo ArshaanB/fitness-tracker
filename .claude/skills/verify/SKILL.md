@@ -1,11 +1,12 @@
 ---
 name: verify
-description: Verify a change to the fitness-tracker iOS app by running the tests, building it, trying the change in a simulator, checking screenshots and running a code review. Use after every bug fix, feature or UI/UX change in this repo, before calling the work done, committing it as finished or opening a pull request.
+description: Verify a change to the fitness-tracker iOS app by running the tests, building it, trying the change in a simulator, checking screenshots and running a code review, then merge its pull request if everything passes. Use after every bug fix, feature or UI/UX change in this repo, before calling the work done or merging.
 ---
 
 # Verify
 
-Work through the steps in order. Stop and fix on a failure, then start again from step 1.
+Work through the steps in order. If a check fails, don't merge: finish the checks that can still run, then go to step 6.
+After any fix, start again from step 1.
 If nothing that ships in the app changed (docs, comments, this skill), say so and skip steps 2 to 4. If only docs changed, skip step 5 too.
 
 Run everything from the root of the checkout you changed. Shell variables don't carry over between calls, so start each block with:
@@ -45,7 +46,7 @@ Takes a few minutes the first time. Anything but `build exit: 0` is a failure.
 
 ## 3. Try the change
 
-At most two simulators may be booted on the Mac at a time ("iOS testing" in Arshaan's personal `~/.claude/CLAUDE.md`). This block stops without booting if two others are running:
+At most two simulators may be booted on the Mac at a time ("iOS testing" in `CLAUDE.md`). This block stops without booting if two others are running:
 
 ```bash
 OTHERS=$(xcrun simctl list devices booted | grep -F "(Booted)" | grep -vF " $SIM (")
@@ -91,9 +92,9 @@ xcrun simctl shutdown "$SIM"
 
 Run the `code-review` skill with `high` as its argument, on this change only. Handle the findings as the "Code review" section of `CLAUDE.md` says. That skill doesn't rate findings P0 or P1, so rate them yourself: P0 is a crash, lost or wrong workout data, or an unusable app; P1 is a feature that doesn't work properly in normal use.
 
-Fix the valid ones this change caused, then start again from step 1.
+Don't fix them yet. Step 6 says what to do with them.
 
-## 6. Report and clean up
+## 6. Clean up, then merge or ask
 
 Delete the simulator even if the run failed or is being paused or abandoned:
 
@@ -101,4 +102,10 @@ Delete the simulator even if the run failed or is being paused or abandoned:
 xcrun simctl delete "$SIM"
 ```
 
-Report briefly: what passed, what failed, what you tried and saw, the valid P0 and P1 review findings (or that there were none), and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
+Only count P0s and P1s this change caused, and leave out any Arshaan has already accepted. A step that couldn't be run, or a visible change that couldn't be tried, counts as a failed check. Steps skipped under the rule at the top don't.
+
+**Everything passed and there is no valid P0 or P1:** open a pull request if there isn't one, and merge it without waiting for Arshaan. First check that everything is pushed, that the PR's latest commit is the one you checked, and that it includes the latest `main`. If `main` has moved, merge it in and start again from step 1. Afterwards, tell Arshaan which PR it was and what was merged.
+
+**A check failed, or there is a valid P0 or P1:** don't merge. Explain each one in plain words and let Arshaan confirm which to fix. Fix those, start again from step 1, and merge the original PR with the fixes.
+
+Report briefly: what passed, what failed, what you tried and saw, the valid P0 and P1 review findings (or that there were none), any smaller valid ones in a line each, and what was not checked. Attach the screenshots for UI changes. Sound, vibration, silent mode, Focus and a locked phone can't be verified in a simulator, so list any the change affects as "needs a real iPhone", with the steps to try.
