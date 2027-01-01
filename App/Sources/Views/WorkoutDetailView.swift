@@ -43,7 +43,7 @@ struct WorkoutDetailView: View {
 
                 ForEach(workout.exercises) { exercise in
                     ExerciseCard(exercise: exercise,
-                                 bests: model.bestsByExerciseId[exercise.exerciseId] ?? ExerciseBests())
+                                 records: model.recordsByWorkoutId[workout.id] ?? WorkoutRecords())
                 }
             }
             .padding(.horizontal, 14)
@@ -129,7 +129,9 @@ struct WorkoutDetailView: View {
 
 private struct ExerciseCard: View {
     let exercise: LoadedExercise
-    let bests: ExerciseBests
+    /// The rings compare with the bests that stood before this workout, as
+    /// they did when it was live.
+    let records: WorkoutRecords
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -149,7 +151,8 @@ private struct ExerciseCard: View {
                         .foregroundStyle(Theme.ink)
                         .monospacedDigit()
                     Spacer()
-                    IntensityRing(ratio: bests.ratio(of: set), size: 22)
+                    IntensityRing(ratio: records.bestsBefore[exercise.exerciseId]?.ratio(of: set), size: 22,
+                                  isRecord: records.setIds.contains(set.id))
                 }
             }
         }

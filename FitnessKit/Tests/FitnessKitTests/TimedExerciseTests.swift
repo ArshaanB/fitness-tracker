@@ -60,21 +60,21 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
 @Suite struct TimedRecordTests {
     @Test func longerTimeIsARecordAndATieIsNot() {
         let bests = ExerciseBests(seconds: 60)
-        #expect(PersonalRecord.set(by: [timed(45), timed(75)], over: bests)
+        #expect(PersonalRecord.held(by: [timed(45), timed(75)], over: bests).map(\.record)
                 == [.duration(seconds: 75, previous: 60)])
-        #expect(PersonalRecord.set(by: [timed(60), timed(90, warmup: true)], over: bests).isEmpty)
+        #expect(PersonalRecord.held(by: [timed(60), timed(90, warmup: true)], over: bests).map(\.record).isEmpty)
     }
 
     @Test func aRunCompetesOnDistanceNotTime() {
         let bests = ExerciseBests(seconds: 1800, distance: 3)
         // Slower over the same distance is no record.
-        #expect(PersonalRecord.set(by: [timed(2400, miles: 3)], over: bests).isEmpty)
-        #expect(PersonalRecord.set(by: [timed(1700, miles: 3.5)], over: bests)
+        #expect(PersonalRecord.held(by: [timed(2400, miles: 3)], over: bests).map(\.record).isEmpty)
+        #expect(PersonalRecord.held(by: [timed(1700, miles: 3.5)], over: bests).map(\.record)
                 == [.distance(3.5, previous: 3)])
     }
 
     @Test func firstSessionCountsOnce() {
-        #expect(PersonalRecord.set(by: [timed(600), timed(1800, miles: 2)], over: ExerciseBests())
+        #expect(PersonalRecord.held(by: [timed(600), timed(1800, miles: 2)], over: ExerciseBests()).map(\.record)
                 == [.distance(2, previous: nil)])
     }
 
@@ -88,7 +88,7 @@ private func log(_ sets: [SetNumbers], exerciseId: String, at start: Date = t0,
     /// Strong can export a stray time on a lifting set. It is still a lift.
     @Test func repsOutrankAStrayTime() {
         let set = LoadedSet(id: "1", position: 1, isWarmup: false, weight: 90, reps: 10, seconds: 30)
-        #expect(PersonalRecord.set(by: [set], over: ExerciseBests(e1RM: 100))
+        #expect(PersonalRecord.held(by: [set], over: ExerciseBests(e1RM: 100)).map(\.record)
                 == [.estimatedOneRepMax(120, previous: 100)])
         #expect(!set.numbers.isTimed)
     }

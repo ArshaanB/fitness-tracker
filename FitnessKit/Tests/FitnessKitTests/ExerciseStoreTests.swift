@@ -266,7 +266,8 @@ private func outboxCount(_ db: DatabaseQueue) throws -> Int {
         #expect(after.flatMap(\.exercises).map(\.name) == ["Sled Push", "Sled Push"])
         #expect(after.flatMap(\.exercises).flatMap(\.sets).map(\.id)
             == before.flatMap(\.exercises).flatMap(\.sets).map(\.id))
-        #expect(Stats.prCounts(workoutsAscending: after) == Stats.prCounts(workoutsAscending: before))
+        #expect(Stats.records(workoutsAscending: after).mapValues(\.prCount)
+            == Stats.records(workoutsAscending: before).mapValues(\.prCount))
         #expect(try TemplateStore.loadAll(from: db).first?.items.map(\.exerciseName) == ["Sled Pull"])
 
         // Gone from both lists.

@@ -134,7 +134,7 @@ struct ActiveWorkoutView: View {
                 for exercise in picked {
                     session.addExercise(exercise,
                                         restSeconds: model.lastRestByExerciseId[exercise.id],
-                                        bests: model.bestsByExerciseId[exercise.id],
+                                        bests: model.bests(for: session)[exercise.id],
                                         previous: model.previousWorkingSets(exerciseId: exercise.id))
                 }
             }
@@ -253,6 +253,7 @@ struct ActiveWorkoutView: View {
                         WorkoutTimingSheet(startedAt: session.startedAt,
                                            durationSeconds: session.durationSeconds) { start, duration in
                             session.setTiming(startedAt: start, durationSeconds: duration)
+                            session.setBests(model.bests(for: session))
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -518,7 +519,7 @@ private struct ExerciseSessionCard: View {
                         session.replaceExercise(itemId: exercise.id,
                                                 with: new,
                                                 restSeconds: model.lastRestByExerciseId[new.id],
-                                                bests: model.bestsByExerciseId[new.id],
+                                                bests: model.bests(for: session)[new.id],
                                                 previous: model.previousWorkingSets(exerciseId: new.id))
                     }
                 }
@@ -796,7 +797,7 @@ private struct SetRow: View {
 
             entryFields
 
-            IntensityRing(ratio: ratio, size: 24, isRecord: (ratio ?? 0) > 1)
+            IntensityRing(ratio: ratio, size: 24, isRecord: session.isRecord(set, in: exercise))
                 .frame(width: 28)
 
             if !session.isEditor {
@@ -1242,7 +1243,7 @@ private struct FinishSheet: View {
                                 .foregroundStyle(Theme.inkTertiary)
                             ForEach(summary.prs) { pr in
                                 HStack(spacing: 12) {
-                                    IntensityRing(ratio: 1, size: 26)
+                                    IntensityRing(ratio: 1, size: 26, isRecord: true)
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(pr.name)
                                             .font(.subheadline.weight(.semibold))

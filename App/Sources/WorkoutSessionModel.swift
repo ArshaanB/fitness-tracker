@@ -141,16 +141,24 @@ final class WorkoutSessionModel {
         return ratios.reduce(0, +) / Double(ratios.count)
     }
 
-    /// True once a COMPLETED working set strictly beats its exercise's record
-    /// — never a tie, never merely planned numbers.
+    /// The PRs held by an exercise's completed sets, wherever it is listed in
+    /// the workout. `planned` counts as completed too.
+    private func records(for exercise: SessionExercise, planned: String? = nil) -> [SetRecord] {
+        let sets = exercises.filter { $0.exerciseId == exercise.exerciseId }
+            .flatMap(\.sets).filter { $0.completed || $0.id == planned }
+        return PersonalRecord.held(by: sets, over: exercise.bests)
+    }
+
+    /// Whether a set holds a PR, or would once completed.
+    func isRecord(_ set: SessionSet, in exercise: SessionExercise) -> Bool {
+        records(for: exercise, planned: set.id).contains { $0.setId == set.id }
+    }
+
+    /// True once a COMPLETED working set holds a PR — never a tie, never
+    /// merely planned numbers. For the overall ring only, so cardio stays out,
+    /// as it does from the ring's average.
     var sessionHasPR: Bool {
-        exercises.contains { exercise in
-            exercise.sets.contains { set in
-                guard set.completed, !set.isWarmup,
-                      let ratio = Self.setRatio(set, in: exercise) else { return false }
-                return ratio > 1
-            }
-        }
+        exercises.contains { $0.kind != .cardio && !records(for: $0).isEmpty }
     }
 
     /// Intensity over COMPLETED working sets only — the finish sheet's score,
@@ -170,9 +178,10 @@ final class WorkoutSessionModel {
     /// The session ring wears rainbow only when a PR actually happened AND the
     /// session as a whole is in the green zone. One PR inside an otherwise-red
     /// workout stays a per-set celebration; the overall ring keeps telling the
-    /// honest average.
+    /// honest average. With only first-time exercises there is no average, and
+    /// a PR alone decides.
     var sessionIsRecord: Bool {
-        sessionHasPR && (sessionIntensity ?? 0) >= 0.9
+        sessionHasPR && (sessionIntensity ?? 1) >= 0.9
     }
 
     /// True when the session has sat idle long enough that the app should offer
@@ -292,6 +301,13 @@ final class WorkoutSessionModel {
         }
     }
 
+    /// Moving the workout to another date changes which records it had to beat.
+    func setBests(_ bests: [String: ExerciseBests]) {
+        for index in exercises.indices {
+            exercises[index].bests = bests[exercises[index].exerciseId] ?? ExerciseBests()
+        }
+    }
+
     /// Set when a header edit could not be saved (shown as an alert).
     var editError: String?
 
@@ -361,10 +377,8 @@ final class WorkoutSessionModel {
         // order it was first performed.
         var seen: Set<String> = []
         let prs = exercises.filter { seen.insert($0.exerciseId).inserted }.flatMap { exercise in
-            let sets = exercises.filter { $0.exerciseId == exercise.exerciseId }
-                .flatMap(\.sets).filter(\.completed)
-            return PersonalRecord.set(by: sets, over: exercise.bests)
-                .map { FinishPR(exerciseId: exercise.exerciseId, name: exercise.name, record: $0) }
+            records(for: exercise)
+                .map { FinishPR(exerciseId: exercise.exerciseId, name: exercise.name, record: $0.record) }
         }
         return (Int(Date().timeIntervalSince(startedAt)), completedVolume, completedSets, prs)
     }

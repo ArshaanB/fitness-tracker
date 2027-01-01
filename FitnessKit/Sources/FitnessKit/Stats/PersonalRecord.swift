@@ -3,6 +3,7 @@ import Foundation
 /// A set that can be measured against an exercise's records. Shared by logged
 /// history and the live session so both follow the same PR rule.
 public protocol RecordScorable {
+    var id: String { get }
     var isWarmup: Bool { get }
     var weight: Double? { get }
     var reps: Int? { get }
@@ -24,6 +25,12 @@ extension RecordScorable {
     }
 }
 
+/// A record and the one set that holds it.
+public struct SetRecord: Equatable, Sendable {
+    public let setId: String
+    public let record: PersonalRecord
+}
+
 /// A record one workout set for one exercise.
 public enum PersonalRecord: Equatable, Sendable {
     case estimatedOneRepMax(Double, previous: Double?)
@@ -41,35 +48,32 @@ public enum PersonalRecord: Equatable, Sendable {
     /// A first-ever session counts, since it did set the record, but only
     /// once: its bodyweight sets add nothing if weighted sets already count,
     /// nor its time-only sets if ones with a distance do.
-    public static func set(by sets: some Sequence<some RecordScorable>,
-                           over bests: ExerciseBests) -> [PersonalRecord] {
-        var top: [RecordAxis: Double] = [:]
+    ///
+    /// Each record is held by one set: the best on its axis, the first of them
+    /// if tied. A set competes on one axis, so it never holds two, and a
+    /// workout's PR count is always its number of record-holding sets.
+    public static func held(by sets: some Sequence<some RecordScorable>,
+                            over bests: ExerciseBests) -> [SetRecord] {
+        var top: [RecordAxis: (value: Double, setId: String)] = [:]
         for set in sets where !set.isWarmup {
-            guard let (axis, value) = set.score else { continue }
-            top[axis] = max(top[axis] ?? 0, value)
+            guard let (axis, value) = set.score, value > top[axis]?.value ?? 0 else { continue }
+            top[axis] = (value, set.id)
         }
 
-        /// The new best and the one it beat. A stored 0 is no record to beat.
-        func beaten(_ axis: RecordAxis, unlessFirstWith other: RecordAxis? = nil) -> (Double, Double?)? {
+        var records: [SetRecord] = []
+        /// Adds the new best and the one it beat. A stored 0 is no record to beat.
+        func add(_ axis: RecordAxis, unlessFirstWith other: RecordAxis? = nil,
+                 _ record: (Double, Double?) -> PersonalRecord) {
             let previous = bests.value(on: axis).flatMap { $0 > 0 ? $0 : nil }
-            guard let value = top[axis], value > previous ?? 0 else { return nil }
-            if previous == nil, let other, top[other] != nil { return nil }
-            return (value, previous)
+            guard let (value, setId) = top[axis], value > previous ?? 0 else { return }
+            if previous == nil, let other, top[other] != nil { return }
+            records.append(SetRecord(setId: setId, record: record(value, previous)))
         }
 
-        var records: [PersonalRecord] = []
-        if let (value, previous) = beaten(.e1RM) {
-            records.append(.estimatedOneRepMax(value, previous: previous))
-        }
-        if let (value, previous) = beaten(.reps, unlessFirstWith: .e1RM) {
-            records.append(.reps(Int(value), previous: previous.map { Int($0) }))
-        }
-        if let (value, previous) = beaten(.distance) {
-            records.append(.distance(value, previous: previous))
-        }
-        if let (value, previous) = beaten(.seconds, unlessFirstWith: .distance) {
-            records.append(.duration(seconds: value, previous: previous))
-        }
+        add(.e1RM) { .estimatedOneRepMax($0, previous: $1) }
+        add(.reps, unlessFirstWith: .e1RM) { .reps(Int($0), previous: $1.map { Int($0) }) }
+        add(.distance) { .distance($0, previous: $1) }
+        add(.seconds, unlessFirstWith: .distance) { .duration(seconds: $0, previous: $1) }
         return records
     }
 }

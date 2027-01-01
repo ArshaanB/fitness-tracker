@@ -40,7 +40,7 @@ struct HistoryView: View {
                                     // Tap gesture (not NavigationLink) so the
                                     // repeat button inside the card wins taps.
                                     WorkoutCard(workout: workout,
-                                                prCount: model.prCounts[workout.id] ?? 0,
+                                                prCount: model.recordsByWorkoutId[workout.id]?.prCount ?? 0,
                                                 onRepeat: { repeatTapped(workout) },
                                                 onEdit: { editingWorkout = workout })
                                     .contentShape(Rectangle())
